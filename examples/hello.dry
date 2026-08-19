@@ -1,4 +1,0 @@
-include: std/io
-
-act: main
-	"Hello, World!\n" prints ;

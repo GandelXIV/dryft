@@ -1,5 +1,5 @@
-linkin act _x_print_string
-linkin act _x_print_int
+linkin _x_print_string
+linkin _x_print_int
 
-act prints _x_print_string ;
-act printi _x_print_int ;
+fun prints :: _x_print_string
+fun printi :: _x_print_int
