@@ -103,6 +103,7 @@ impl Function {
 pub enum Action {
     ConstInt(String),
     ConstBool(bool),
+    ConstStr(String),
     Call(String),
     // arithmetic
     Add,
@@ -129,13 +130,26 @@ impl Iterator for Lexer<'_> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let mut word = String::new();
+        let mut isstring = false;
         loop {
             match self.chars.next() {
                 None => {
                     if word.is_empty() {
                         return None;
                     }
+
                     return Some(word);
+                }
+                Some(letter) if isstring => {
+                    word.push(letter);
+
+                    if letter == '\"' {
+                        return Some(word);
+                    }
+                }
+                Some('\"') => {
+                    isstring = true;
+                    word.push('\"');
                 }
                 // TODO complete whitespace
                 Some(' ') | Some('\t') | Some('\n') => {
@@ -202,6 +216,16 @@ pub fn front_pass(code: &str) -> IR {
                 n if "0123456789-".contains(n.chars().nth(0).unwrap()) => {
                     f.body.push(Action::ConstInt(n.to_string()));
                     f.typestack.push(DataType::Int);
+                }
+                t if t.chars().nth(0) == Some('\"') => {
+                    if t.chars().last() != Some('\"') {
+                        panic!("Unterminated string");
+                    }
+                    let mut trimmed = String::from(t);
+                    trimmed.remove(0);
+                    trimmed.pop();
+                    f.body.push(Action::ConstStr(trimmed));
+                    f.typestack.push(DataType::Str);
                 }
                 "true" => {
                     f.apply_types(&[], &[DataType::Bool]);
@@ -284,6 +308,7 @@ pub fn front_pass(code: &str) -> IR {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::panic;
     fn simpl_acts(code: &str) -> Vec<Action> {
         front_pass(&format!("fun main {}", code))
             .functions
@@ -352,5 +377,27 @@ mod tests {
     #[test]
     fn bools() {
         front_pass("fun main true false both");
+    }
+
+    #[test]
+    fn lexing() {
+        let lx = Lexer {
+            chars: "abc \"one word\" xyz".chars(),
+        };
+        assert_eq!(
+            &lx.collect::<Vec<String>>(),
+            &["abc", "\"one word\"", "xyz"]
+        );
+    }
+
+    #[test]
+    fn strings() {
+        assert_eq!(
+            simpl_acts("\"hello, world!\""),
+            &[Action::ConstStr("hello, world!".to_string())]
+        );
+
+        let result = panic::catch_unwind(|| simpl_acts("\"unterminated string"));
+        assert!(result.is_err());
     }
 }
