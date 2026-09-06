@@ -151,8 +151,7 @@ impl Iterator for Lexer<'_> {
                     isstring = true;
                     word.push('\"');
                 }
-                // TODO complete whitespace
-                Some(' ') | Some('\t') | Some('\n') => {
+                Some(' ') | Some('\t') | Some('\r') | Some('\n') => {
                     if word.is_empty() {
                         continue;
                     }
