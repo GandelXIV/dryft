@@ -1,0 +1,47 @@
+include std
+
+fun main :: "Hello World" print
+
+(int int -> bool)
+fun isdiv :: mod 0 ==
+
+(*Printer)
+fun fizzbuzz max ::
+1 => var n
+loop n 100 == then break ;
+	n 15 divby then 
+		"Fizzbuzz!" println 
+	else 
+	n 3 divby then
+		"Fizz" println 
+	else
+	n 5 divby then
+		"Buzz" println 
+	else n println end
+	n 1 + => n
+end
+
+(*Printer)
+fun fizzbuzz max ::
+1 max range each => val n
+n 15 divby then 
+	"Fizzbuzz!" println 
+else 
+n 3 divby then
+	"Fizz" println 
+else
+n 5 divby then
+	"Buzz" println 
+else n println end
+end
+
+fun fizzbuzz max ::
+1 max range each => val n
+	n 15 divby then 
+		"Fizzbuzz!" println 
+	else n 3 divby then
+		"Fizz" println 
+	else n 5 divby then
+		"Buzz" println 
+	else n println end
+end

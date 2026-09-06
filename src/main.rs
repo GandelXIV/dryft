@@ -15,6 +15,13 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+mod backends;
+mod frontend;
+
+fn compile(code: &str, backend: fn(&frontend::IR) -> String) -> String {
+    let ir = frontend::front_pass(code);
+    backend(&ir)
+}
 
 fn main() {
     println!("Hello World!");

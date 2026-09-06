@@ -1,63 +1,144 @@
 %YAML 1.2
 ---
+# Sublime Text syntax for the "dryft" language
 name: Dryft
-file_extensions:
-  - dry
-  - dryft
+file_extensions: [dryft]
 scope: source.dryft
+
+variables:
+  identifier: '[A-Za-z][A-Za-z0-9_]*'
 
 contexts:
   main:
     - include: comments
-    - include: function-definition
-    - include: keywords
-    - include: operators
-    - include: literals
-    - include: variable-write
-    - include: variable-read
+    - include: strings
+    - match: '\('
+      scope: punctuation.section.group.begin.dryft
+      push: type-check
+    - match: '\binclude\b'
+      scope: keyword.control.import.dryft
+      push: include-body
+    - match: '\bfun\b'
+      scope: storage.type.function.dryft
+      push: fun-name
 
   comments:
-    - match: '#.*$'
-      scope: comment.line.number-sign.dryft
+    - match: '#'
+      scope: punctuation.definition.comment.dryft
+      push:
+        - meta_scope: comment.line.number-sign.dryft
+        - match: '$'
+          pop: true
 
-  function-definition:
-    - match: '\bfun\b'
-      scope: keyword.declaration.function.dryft
-      push: function-name
+  strings:
+    - match: '"'
+      scope: punctuation.definition.string.begin.dryft
+      push:
+        - meta_scope: string.quoted.double.dryft
+        - match: '\\.'
+          scope: constant.character.escape.dryft
+        - match: '"'
+          scope: punctuation.definition.string.end.dryft
+          pop: true
 
-  function-name:
-    - match: '\s+'
-      scope: meta.whitespace.dryft
-    - match: '[a-zA-Z_][a-zA-Z0-9_]*'
-      scope: entity.name.function.dryft
-      set: function-args
-
-  function-args:
-    - match: '\n'
+  # (t1 t2 t3)  or  (in1 in2 -> out1 out2)
+  type-check:
+    - match: '\)'
+      scope: punctuation.section.group.end.dryft
       pop: true
-    - match: '\s+'
-      scope: meta.whitespace.dryft
-    - match: '[a-zA-Z_][a-zA-Z0-9_]*'
+    - match: '->'
+      scope: keyword.operator.arrow.dryft
+    - include: comments
+    - match: '{{identifier}}'
+      scope: support.type.dryft
+
+  # fun <name> ...
+  fun-name:
+    - include: comments
+    - match: '{{identifier}}'
+      scope: entity.name.function.dryft
+      set: fun-args
+    - match: '(?=\S)'
+      pop: true  # malformed: no name given, bail back out
+
+  # <arg>* ::
+  fun-args:
+    - include: comments
+    - match: '::'
+      scope: keyword.operator.definition.dryft
+      set: fun-body
+    - match: '{{identifier}}'
       scope: variable.parameter.dryft
 
-  keywords:
-    - match: '\b(each|var)\b'
-      scope: keyword.control.dryft
+  # fun body: runs until the next root definition (fun / include)
+  fun-body:
+    - match: '(?=\bfun\b|\binclude\b)'
+      pop: true
+    - include: body-common
 
-  operators:
-    - match: '->|[+\-*/=<>!&|^~]+'
-      scope: keyword.operator.dryft
+  # include body: also self-interprets any words until the next root definition
+  include-body:
+    - match: '(?=\bfun\b|\binclude\b)'
+      pop: true
+    - include: body-common
 
-  literals:
-    - match: '\b[0-9]+(\.[0-9]+)?\b'
-      scope: constant.numeric.dryft
+  # loop / then body: runs until the *matching* end or ;
+  loop-then-body:
+    - match: '\bend\b|;'
+      scope: keyword.control.end.dryft
+      pop: true
+    - match: '(?=\bfun\b|\binclude\b)'
+      pop: true
+    - include: body-common
 
-  variable-write:
-    - match: '[a-zA-Z_][a-zA-Z0-9_]*(?=!)'
-      scope: variable.other.readwrite.dryft
-    - match: '!'
-      scope: keyword.operator.assignment.dryft
+  # var <name>
+  var-name:
+    - include: comments
+    - match: '{{identifier}}'
+      scope: entity.name.variable.dryft
+      pop: true
+    - match: '(?=\S)'
+      pop: true
 
-  variable-read:
-    - match: '\b[a-zA-Z_][a-zA-Z0-9_]*\b'
+  # => var x   (def: declare + store)
+  # => x       (set: store into existing var)
+  assign-target:
+    - include: comments
+    - match: '\bvar\b'
+      scope: keyword.control.var.dryft
+      set: assign-def-name
+    - match: '{{identifier}}'
       scope: variable.other.dryft
+      pop: true
+    - match: '(?=\S)'
+      pop: true
+
+  assign-def-name:
+    - include: comments
+    - match: '{{identifier}}'
+      scope: entity.name.variable.dryft
+      pop: true
+    - match: '(?=\S)'
+      pop: true
+
+  # shared body-item rules reused by fun-body / include-body / loop-then-body
+  body-common:
+    - include: comments
+    - include: strings
+    - match: '\('
+      scope: punctuation.section.group.begin.dryft
+      push: type-check
+    - match: '=>'
+      scope: keyword.operator.assign.dryft
+      push: assign-target
+    - match: '\bvar\b'
+      scope: keyword.control.var.dryft
+      push: var-name
+    - match: '\bloop\b'
+      scope: keyword.control.loop.dryft
+      push: loop-then-body
+    - match: '\bthen\b'
+      scope: keyword.control.then.dryft
+      push: loop-then-body
+    - match: '{{identifier}}'
+      # calls: left unscoped so they render as plain default-color text

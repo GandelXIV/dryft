@@ -25,5 +25,6 @@ potato peel 10 boil mash serve
 Concatenative syntax eliminates the need for many complex features like `(brackets)` => no need for operator precedence rules, which suck always and are never consistent.
 
 # Why linear types?
-I wanted this project to be light-weight and usable in a wide range of fields, which meant I would not settle for garbage collection. Memory safety has been an interess of mine, and Linear types caught my attention particularly when I was reading about the Austral programming language. One of my main gripes with LT (albeit a little silly), has been that they are just annoying to work with, as most languages are not suited for constant moving of data. Stack based languages have a great advantage in that regard, since working data lives on the shared stack; the difference between consuming and non consuming methods is also a lot more pronounced. Its also much harder to 'forget' to free a resource. Not using a value automatically returns it in a way.
 
+# Ambient Parameters
+A function can have the signature of: `(*Printer)`. This means that it will climb the stack until it finds a `Printer`, which it will then use. This way we can do dependency injection by scope for resources like IO, allocation or error handling. 

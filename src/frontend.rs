@@ -1,0 +1,356 @@
+/*
+* Copyright (C) 2025 Filip Chovanec
+*
+* This program is free software: you can redistribute it and/or modify
+* it under the terms of the GNU General Public License as published by
+* the Free Software Foundation, either version 3 of the License, or
+* (at your option) any later version.
+*
+* This program is distributed in the hope that it will be useful,
+* but WITHOUT ANY WARRANTY; without even the implied warranty of
+* MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+* GNU General Public License for more details.
+*
+* You should have received a copy of the GNU General Public License
+* along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+use regex::Regex;
+use std::collections::HashMap;
+use std::str::Chars;
+use std::sync::OnceLock;
+
+#[derive(Debug, PartialEq)]
+pub struct IR {
+    pub functions: HashMap<String, Function>,
+}
+
+impl Default for IR {
+    fn default() -> Self {
+        Self {
+            functions: HashMap::new(),
+        }
+    }
+}
+
+enum RootDef {
+    Void,
+    Fun(Function),
+    Include,
+}
+
+/*
+impl RootDef {
+    fn fun_body(&mut self, act: Action) {
+        match self {
+            Self::Fun(func) => func.body.push(act),
+            _ => panic!("Can only use actions inside of a function"),
+        }
+    }
+}*/
+
+#[derive(Debug, PartialEq, Clone)]
+enum DataType {
+    Int,
+    Str,
+    Bool,
+}
+
+impl DataType {
+    fn ident(&self) -> String {
+        match self {
+            Self::Int => "int".to_string(),
+            Self::Str => "str".to_string(),
+            Self::Bool => "bool".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Function {
+    pub name: String,
+    pub body: Vec<Action>,
+    // holds compile-time types for analysis and outputs after
+    typestack: Vec<DataType>,
+    // holds externally dug/assumed input types
+    deepstack: Vec<DataType>,
+}
+
+impl Function {
+    // inputs in ergonomic order (right newest/top)
+    fn consume_types(&mut self, inputs: &[DataType]) {
+        let mut expect = Vec::with_capacity(inputs.len());
+        let mut actual = Vec::with_capacity(inputs.len());
+        for dt in inputs.iter().rev() {
+            if let Some(present) = self.typestack.pop() {
+                actual.push(present.ident());
+                expect.push(dt.ident());
+            } else {
+                self.deepstack.push(dt.clone());
+            }
+        }
+        assert_eq!(expect, actual);
+    }
+
+    // inputs & outputs in ergonomic order (right newest/top)
+    fn apply_types(&mut self, inputs: &[DataType], outputs: &[DataType]) {
+        self.consume_types(inputs);
+        self.typestack.extend_from_slice(outputs);
+    }
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum Action {
+    ConstInt(String),
+    ConstBool(bool),
+    Call(String),
+    // arithmetic
+    Add,
+    Sub,
+    Mul,
+    Div,
+    // comparative
+    Equal,
+    MoreThan,
+    MoreEqualThan,
+    LessThan,
+    LessEqualThan,
+    // logical
+    Not,
+    Both, // and
+}
+
+struct Lexer<'a> {
+    chars: Chars<'a>,
+}
+
+impl Iterator for Lexer<'_> {
+    type Item = String;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let mut word = String::new();
+        loop {
+            match self.chars.next() {
+                None => {
+                    if word.is_empty() {
+                        return None;
+                    }
+                    return Some(word);
+                }
+                // TODO complete whitespace
+                Some(' ') | Some('\t') | Some('\n') => {
+                    if word.is_empty() {
+                        continue;
+                    }
+                    return Some(word);
+                }
+                Some(other) => word.push(other),
+            }
+        }
+    }
+}
+
+macro_rules! terminate_rd {
+    ($IR:ident, $rd:ident) => {
+        match $rd {
+            RootDef::Fun(func) => {
+                $IR.functions.insert(func.name.clone(), func);
+            }
+            RootDef::Void => {}
+            _ => todo!(),
+        };
+
+        //$rd = RootDef::Void; // safety in case we terminate without a new root defintion
+    };
+}
+
+pub fn validate_identifier(s: String) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").unwrap());
+
+    if re.is_match(&s) {
+        Some(s)
+    } else {
+        None
+    }
+}
+
+pub fn front_pass(code: &str) -> IR {
+    let mut ir = IR::default();
+    let mut lex = Lexer {
+        chars: code.chars(),
+    };
+    let mut rd = RootDef::Void;
+    while let Some(word) = lex.next() {
+        match word.as_ref() {
+            "fun" => {
+                terminate_rd!(ir, rd);
+                rd = RootDef::Fun(Function {
+                    name: validate_identifier(lex.next().expect("No function name provided"))
+                        .expect("Invalid identifier for function name"),
+                    body: vec![],
+                    typestack: vec![],
+                    deepstack: vec![],
+                });
+                continue;
+            }
+            _ => {}
+        }
+
+        match rd {
+            RootDef::Fun(ref mut f) => match word.as_ref() {
+                n if "0123456789-".contains(n.chars().nth(0).unwrap()) => {
+                    f.body.push(Action::ConstInt(n.to_string()));
+                    f.typestack.push(DataType::Int);
+                }
+                "true" => {
+                    f.apply_types(&[], &[DataType::Bool]);
+                    f.body.push(Action::ConstBool(true))
+                }
+                "false" => {
+                    f.apply_types(&[], &[DataType::Bool]);
+                    f.body.push(Action::ConstBool(false))
+                }
+                "add" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.body.push(Action::Add)
+                }
+                "sub" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.body.push(Action::Sub);
+                }
+                "mul" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.body.push(Action::Mul)
+                }
+                "div" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.body.push(Action::Div)
+                }
+                "==" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::Equal)
+                }
+                ">" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::MoreThan)
+                }
+                ">=" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::MoreEqualThan)
+                }
+                "<" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::LessThan)
+                }
+                "<=" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::LessEqualThan)
+                }
+                "not" => {
+                    f.apply_types(&[DataType::Bool], &[DataType::Bool]);
+                    f.body.push(Action::Not)
+                }
+                "both" => {
+                    f.apply_types(&[DataType::Bool, DataType::Bool], &[DataType::Bool]);
+                    f.body.push(Action::Both)
+                }
+                ">>" => {
+                    todo!()
+                }
+                "<<" => {
+                    todo!()
+                }
+
+                // if let guards are experimentals >:(
+                fname if ir.functions.contains_key(fname) => {
+                    let called = ir.functions.get(fname).unwrap();
+                    f.apply_types(&called.deepstack, &called.typestack);
+                    f.body.push(Action::Call(fname.to_string()));
+                }
+
+                idk => panic!("Unknown word: {}", idk),
+            },
+            RootDef::Include => {
+                todo!()
+            }
+            RootDef::Void => {}
+        }
+    }
+    terminate_rd!(ir, rd);
+    return ir;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn simpl_acts(code: &str) -> Vec<Action> {
+        front_pass(&format!("fun main {}", code))
+            .functions
+            .get("main")
+            .unwrap()
+            .body
+            .clone()
+    }
+
+    fn simpl_typestack(code: &str) -> Vec<DataType> {
+        front_pass(&format!("fun main {}", code))
+            .functions
+            .get("main")
+            .unwrap()
+            .typestack
+            .clone()
+    }
+
+    fn simpl_deepstack(code: &str) -> Vec<DataType> {
+        front_pass(&format!("fun main {}", code))
+            .functions
+            .get("main")
+            .unwrap()
+            .deepstack
+            .clone()
+    }
+
+    #[test]
+    fn number_push() {
+        assert_eq!(
+            *simpl_acts("42 -6 09"),
+            [
+                Action::ConstInt("42".to_string()),
+                Action::ConstInt("-6".to_string()),
+                Action::ConstInt("09".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn fun_type_consume() {
+        // check internal for right ordering
+
+        let mut foo = Function {
+            body: vec![],
+            deepstack: vec![],
+            typestack: vec![DataType::Int, DataType::Str],
+            name: "".to_string(),
+        };
+
+        foo.consume_types(&[DataType::Int, DataType::Str]);
+
+        // simple type check for outputs
+        assert_eq!(*simpl_typestack("10 5 add 2 mul"), [DataType::Int]);
+
+        // check deep order
+        assert_eq!(
+            *simpl_deepstack("1 add mul mul"),
+            [DataType::Int, DataType::Int, DataType::Int]
+        );
+
+        // function call
+        front_pass("fun true\n1 1 ==    fun check\n77 true not");
+    }
+
+    #[test]
+    fn bools() {
+        front_pass("fun main true false both");
+    }
+}
