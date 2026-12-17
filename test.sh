@@ -7,8 +7,8 @@ CR="cargo run --"
 
 RUSTFLAGS=-Awarnings cargo test
 
-#$CR example.dry
-#$TS test/example.txt
+$CR examples/hello.dry
+$TS test/hello.txt
 
 #$CR examples/fizzbuzz.dry
 #$TS test/fizzbuzz.txt

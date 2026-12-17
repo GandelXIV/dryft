@@ -1,0 +1,51 @@
+# this is a comment. it is started and ended with the hash symbol #
+# hash is the symbol for comments so that scripts can be annoted with a unix shebang #
+
+# dryft programs are made up of words, conitnous non-whitespace character sequences #
+# the `fun` word begins a function defintion, every word until the next definition is part of its body. #
+# the first word in a function body determines its name, while the rest are execution steps #
+fun main # 'main' is the name for the default program entry #
+
+12 # integer literal, gets pushed on top of the data stack #
+4 # the stack now contains the numbers 12, 4 # 
++ # consumes the top 2 values on the stack, adds them and pushes the result on top. The stack goes from 12, 4 to 16 #
+
+"Hello World" # everything between double quotes is interepreted as a single word, which will push its content as a string #
+print # pops and outputs the text representation of the top value on the stack, in this case 'Hello World' #
+
+
+### more examples ###
+
+fun roll 
+  0 var score
+  loop: coinflip then: break,
+    score 0 is then:
+      2 => score
+    else:
+      2 *> score
+    end
+  end score
+
+(int -> float)
+fun avg *n
+  0.0 var sigma
+  n times:
+    "Iteration: {}" log  
+    roll +> sigma,
+  sigma n /
+
+
+fun sum *seq
+  0 var sigma
+  seq each: +> sigma,
+  sigma
+
+fun mergeSorted *p *q
+  vec/new var output
+  loop:
+    p.next var a
+    q.next var b
+    a b > then: a else: b, (x Option)
+    unwrap_or: break, (x)
+    output.append
+  output

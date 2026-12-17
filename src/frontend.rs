@@ -15,6 +15,7 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+use std::collections::HashSet;
 use regex::Regex;
 use std::collections::HashMap;
 use std::str::Chars;
@@ -23,12 +24,14 @@ use std::sync::OnceLock;
 #[derive(Debug, PartialEq)]
 pub struct IR {
     pub functions: HashMap<String, Function>,
+    pub external_functions: HashSet<String>,
 }
 
 impl Default for IR {
     fn default() -> Self {
         Self {
             functions: HashMap::new(),
+            external_functions: HashSet::new(),
         }
     }
 }
@@ -37,6 +40,7 @@ enum RootDef {
     Void,
     Fun(Function),
     Include,
+    Linkin(String),
 }
 
 /*
@@ -105,6 +109,7 @@ pub enum Action {
     ConstBool(bool),
     ConstStr(String),
     Call(String),
+    CallExternal(String),
     // arithmetic
     Add,
     Sub,
@@ -169,6 +174,9 @@ macro_rules! terminate_rd {
             RootDef::Fun(func) => {
                 $IR.functions.insert(func.name.clone(), func);
             }
+            RootDef::Linkin(symbol) => {
+                $IR.external_functions.insert(symbol);
+            }
             RootDef::Void => {}
             _ => todo!(),
         };
@@ -205,6 +213,12 @@ pub fn front_pass(code: &str) -> IR {
                     typestack: vec![],
                     deepstack: vec![],
                 });
+                continue;
+            },
+            "linkin" => {
+                terminate_rd!(ir, rd);
+                // TODO: we only handle function symbols for now
+                rd = RootDef::Linkin(lex.next().expect("No external function symbol provided"));
                 continue;
             }
             _ => {}
@@ -250,7 +264,7 @@ pub fn front_pass(code: &str) -> IR {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
                     f.body.push(Action::Div)
                 }
-                "==" => {
+                "is" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
                     f.body.push(Action::Equal)
                 }
@@ -285,6 +299,14 @@ pub fn front_pass(code: &str) -> IR {
                     todo!()
                 }
 
+                // TODO: deprecate when type annotations in linkins are stable
+                "dropint" => {
+                    f.apply_types(&[DataType::Int], &[]);
+                }
+                "dropstr" => {
+                    f.apply_types(&[DataType::Str], &[]);
+                }
+
                 // if let guards are experimentals >:(
                 fname if ir.functions.contains_key(fname) => {
                     let called = ir.functions.get(fname).unwrap();
@@ -292,12 +314,18 @@ pub fn front_pass(code: &str) -> IR {
                     f.body.push(Action::Call(fname.to_string()));
                 }
 
+                // if let guards are experimentals >:(
+                fname if ir.external_functions.contains(fname) => {
+                    f.body.push(Action::CallExternal(fname.to_string()));
+                }
+
                 idk => panic!("Unknown word: {}", idk),
             },
             RootDef::Include => {
                 todo!()
-            }
-            RootDef::Void => {}
+            },
+            RootDef::Void => {},
+            RootDef::Linkin(_) => panic!("should be unreachable (i think)"),
         }
     }
     terminate_rd!(ir, rd);
@@ -308,6 +336,7 @@ pub fn front_pass(code: &str) -> IR {
 mod tests {
     use super::*;
     use std::panic;
+
     fn simpl_acts(code: &str) -> Vec<Action> {
         front_pass(&format!("fun main {}", code))
             .functions
@@ -333,6 +362,11 @@ mod tests {
             .unwrap()
             .deepstack
             .clone()
+    }
+
+    #[test]
+    fn linkin() {
+        assert_eq!(front_pass("fun foo linkin park fun bar").external_functions.len(), 1); // lol
     }
 
     #[test]
@@ -370,7 +404,7 @@ mod tests {
         );
 
         // function call
-        front_pass("fun true\n1 1 ==    fun check\n77 true not");
+        front_pass("fun true\n1 1 is    fun check\n77 true not");
     }
 
     #[test]

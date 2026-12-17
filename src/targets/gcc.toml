@@ -1,5 +1,4 @@
-[unix]
-backend = "C99"
+backend = "c11"
 dependencies = [ "gcc" ]
 intermediate = "build/ir.c"
 stdlib = "gcc native/stdc/std.c -c -fPIE -o build/stdc.o"

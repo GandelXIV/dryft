@@ -16,7 +16,25 @@
 */
 
 use crate::frontend::IR;
+use std::str::FromStr;
 
-fn back_pass(ir: &IR) -> String {
-    "".to_string()
+mod c11;
+
+pub enum BackendCode {
+    c11,
+}
+
+impl BackendCode {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "c11" => Some(Self::c11),
+            _ => None,
+        }
+    }
+}
+
+pub fn back_pass(ir: &IR, backend: BackendCode) -> String {
+    match backend {
+        BackendCode::c11 => c11::codegen(ir)
+    }
 }

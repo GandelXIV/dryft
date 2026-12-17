@@ -18,11 +18,55 @@
 mod backends;
 mod frontend;
 
-fn compile(code: &str, backend: fn(&frontend::IR) -> String) -> String {
-    let ir = frontend::front_pass(code);
-    backend(&ir)
+use std::process::Command;
+use std::path::Path;
+use std::path::PathBuf;
+use serde::Deserialize;
+use std::fs;
+use std::env;
+
+
+#[derive(Debug, Deserialize)]
+struct Target {
+    backend: String,
+    intermediate: PathBuf,
+    stdlib: String,
+    assemble: String,
+    link: String,
+    interpret: String,
+}
+
+fn bash(cmd: &str) {
+    let output = Command::new("bash")
+        .arg("-c")
+        .arg(cmd)
+        .output()
+        .expect("Failed to execute bash");
+    println!("{}", String::from_utf8_lossy(&output.stdout).to_string());
+    println!("{}", String::from_utf8_lossy(&output.stderr).to_string());
+}
+
+fn compile(code: &str, targetpath: &Path) {
+    let target: Target = toml::from_str(&fs::read_to_string(targetpath).unwrap()).unwrap();
+
+    let bc = backends::BackendCode::from_str(&target.backend).unwrap();
+
+    // TODO: rethink auto include
+    let mut blob = include_str!("../std/io.dry").to_string();
+    blob.push_str(code);
+
+    let ir = frontend::front_pass(&blob);
+
+    let cg = backends::back_pass(&ir, bc);
+    std::fs::write(target.intermediate, cg).unwrap();
+    bash(&target.stdlib);
+    bash(&target.assemble);
+    bash(&target.link);
 }
 
 fn main() {
-    println!("Hello World!");
+    let arg = env::args().nth(1).expect("pls gib file tu compil >:(");
+    let gcc = std::path::Path::new("src/targets/gcc.toml");
+    compile(&fs::read_to_string(arg).unwrap(), &gcc);
+    println!("Done!");
 }
