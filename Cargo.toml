@@ -1,6 +1,6 @@
 [package]
-name = "dryftc"
-version = "0.6.0"
+name = "dryft"
+version = "0.7.0"
 edition = "2021"
 
 [dependencies]
@@ -11,7 +11,3 @@ serde = { version = "1.0.228", features = ["derive"] }
 strum = "0.27.2"
 strum_macros = "0.27.2"
 toml = "0.9.8"
-
-[features]
-typesystem = []
-default = []

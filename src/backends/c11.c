@@ -149,7 +149,6 @@ inline static void bw_xor() {
   dryft_push(a ^ b);
 }
 
-
 void dryft_main() {
-  fun_main();
+  df_main();
 }

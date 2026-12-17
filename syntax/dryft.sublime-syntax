@@ -1,91 +1,80 @@
 %YAML 1.2
 ---
+# Sublime Text syntax definition
+# Install: Preferences > Browse Packages... > open the "User" folder > put this file there.
+# Change "name" and "file_extensions" to whatever your language is called.
 name: Dryft
+file_extensions: [dry]
 scope: source.dryft
-file_extensions:
-  - dry
-  - dryft
 
 contexts:
   main:
     - include: comments
-    - include: type-block
-    - include: type-signature
-    - include: keywords
-    - include: colon-keywords
-    - include: variables
-    - include: definitions
     - include: strings
+    - include: function
+    - include: declaration
+    - include: control
+    - include: control_end
     - include: numbers
-    - include: identifiers
+    - include: params
 
+  # everything between two # is a comment (can span lines)
   comments:
     - match: '#'
-      scope: punctuation.definition.comment.dryft
+      scope: punctuation.definition.comment.begin.dryft
       push:
         - meta_scope: comment.block.dryft
         - match: '#'
-          scope: punctuation.definition.comment.dryft
+          scope: punctuation.definition.comment.end.dryft
           pop: true
 
-  type-block:
-    - match: '\('
-      scope: punctuation.section.group.begin
-      push: type-signature
-
-  type-signature:
-    - meta_scope: meta.type.signature
-    - match: '->'
-      scope: keyword.operator.arrow
-    - match: '\b(Int|String|Bool|Float)\b'
-      scope: storage.type
-    - match: '\('
-      scope: punctuation.section.group.begin
-      push: type-signature
-    - match: '\)'
-      scope: punctuation.section.group.end
-      pop: true
-
-  colon-keywords:
-    - match: '\b[A-Za-z_][A-Za-z0-9_]*:'
-      scope: keyword.control.dryft
-
-  variables:
-    - match: '(\$|&)[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*!'
-      scope: variable.other
-
-  keywords:
-    - match: '\b(act:|fun:|var:|include:)\s+([a-zA-Z_][a-zA-Z0-9_?/.]*)'
-      captures:
-        1: keyword.control.dryft
-        2: variable.function.definition.dryft
-    - match: ':?(fun|act|loop|cycle|elect|when|if|then|else|linkin):?'
-      scope: keyword.control.dryft
-
-  definitions:
-    - match: '\b(fun|act|var)\s+([a-zA-Z_][a-zA-Z0-9_?]*)'
-      captures:
-        1: keyword.control.dryft
-        2: entity.name.function.definition.dryft
-
-  numbers:
-    - match: '\b\d+\b'
-      scope: constant.numeric.integer.dryft
-
-  identifiers:
-    - match: '[a-zA-Z_$=><][a-zA-Z0-9_?]*'
-      scope: entity.name.function.call.dryft
-
+  # "some text"
   strings:
     - match: '"'
       scope: punctuation.definition.string.begin.dryft
-      push: double_quoted_string
+      push:
+        - meta_scope: string.quoted.double.dryft
+        - match: '\\.'
+          scope: constant.character.escape.dryft
+        - match: '"'
+          scope: punctuation.definition.string.end.dryft
+          pop: true
 
-  double_quoted_string:
-    - meta_scope: string.quoted.double.dryft
-    - match: '\\.'
-      scope: constant.character.escape.dryft
-    - match: '"'
-      scope: punctuation.definition.string.end.dryft
-      pop: true
-  
+  # fun name *arg1 *arg2 <body follows as normal code>
+  function:
+    - match: '\b(fun)\s+([A-Za-z_]\w*)'
+      captures:
+        1: keyword.declaration.function.dryft
+        2: entity.name.function.dryft
+
+  # *arg
+  params:
+    - match: '(\*)([A-Za-z_]\w*)'
+      captures:
+        1: punctuation.definition.variable.dryft
+        2: variable.parameter.dryft
+
+  # var name
+  declaration:
+    - match: '\b(var)\s+([A-Za-z_]\w*)'
+      captures:
+        1: keyword.declaration.variable.dryft
+        2: variable.other.dryft
+
+  # any word ending with a colon: if:, while:, loop:, ...
+  control:
+    - match: '\b[A-Za-z_]\w*:'
+      scope: keyword.control.dryft
+
+  # floats must come before ints
+  numbers:
+    - match: '\b\d+\.\d+\b'
+      scope: constant.numeric.float.dryft
+    - match: '\b\d+\b'
+      scope: constant.numeric.integer.dryft
+      
+  control_end:
+    - match: '\bend\b'
+      scope: keyword.control.end.mylang
+    - match: ','
+      scope: keyword.control.end.mylang

@@ -1,4 +1,4 @@
-[unix]
+# TODO
 backend = "x86"
 intermediate = "build/ir.asm"
 stdlib = ""

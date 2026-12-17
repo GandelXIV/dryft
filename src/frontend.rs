@@ -15,580 +15,422 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-use crate::backends::Backend;
-use crate::state::CompileState;
-use crate::state::DefinitionTypes;
-use crate::state::Method;
-use crate::state::MethodClass;
-use crate::state::ValueTypes;
+use std::collections::HashSet;
 use regex::Regex;
-use std::fs;
+use std::collections::HashMap;
+use std::str::Chars;
+use std::sync::OnceLock;
 
-pub fn compile(backend: &mut Box<dyn Backend>, code: &str) -> CompileState {
-    let mut cs = CompileState::new();
-
-    macro_rules! new_token {
-        () => {{
-            if !cs.word.is_empty() {
-                cs.tokenumber += 1;
-                cs.log_tokens.push(cs.word.clone());
-                handle_token(backend, &mut cs);
-                cs.word = String::new();
-            }
-        }};
-    }
-
-    let mut code = code.to_string();
-
-    // drain the whole text buffer character ny character
-    // compilation is single-pass
-    while !code.is_empty() {
-        if !cs.prepend.is_empty() {
-            code.insert_str(0, &cs.prepend);
-            cs.prepend = String::new();
-        }
-
-        let letter = code.remove(0);
-
-        if letter == '\n' {
-            cs.linenumber += 1;
-            cs.tokenumber = 0;
-        }
-
-        // Track line and file where current token starts
-        if cs.word.is_empty() && !matches!(letter, ' ' | '\n' | '\t' | '#' | '"') {
-            cs.token_line = cs.linenumber;
-            cs.token_file = cs.current_file.clone();
-        }
-
-        match letter {
-            c if cs.iscomment => {
-                if c == '#' {
-                    cs.iscomment = false;
-                }
-            }
-            c if cs.isstring => {
-                if c == '"' {
-                    cs.isstring = false;
-                    cs.add2body(&backend.push_string(&cs.newstring));
-                    cs.push_type(ValueTypes::Text);
-                    cs.newstring = String::new();
-                } else {
-                    cs.newstring.push(c);
-                }
-            }
-            c if cs.isannotation => {
-                if c == ')' {
-                    cs.isannotation = false;
-                } else {
-                    cs.annotation_content.push(c);
-                }
-            }
-            ' ' | '\n' | '\t' => new_token!(),
-            '#' => cs.iscomment = true,
-            '"' => cs.isstring = true,
-            '(' => cs.isannotation = true,
-            other => cs.word.push(other),
-        }
-
-        // Track when we've finished processing an included file
-        if cs.prepend_remaining > 0 {
-            cs.prepend_remaining -= 1;
-            if cs.prepend_remaining == 0 && !cs.file_stack.is_empty() {
-                let (prev_file, prev_line) = cs.file_stack.pop().unwrap();
-                cs.current_file = prev_file;
-                cs.linenumber = prev_line;
-                cs.tokenumber = 0;
-                // Don't reset token_line here - it will be updated naturally when next token starts
-            }
-        }
-    }
-    new_token!(); // last word may not be whitespace separated
-    cs.out = Some(cs.bodystack.remove(0));
-
-    cs
+#[derive(Debug, PartialEq)]
+pub struct IR {
+    pub functions: HashMap<String, Function>,
+    pub external_functions: HashSet<String>,
 }
 
-pub fn compile_full(mut backend: Box<dyn Backend>, code: &str) -> String {
-    let built = compile(&mut backend, code)
-        .out
-        .expect("No code compiled :(");
-    backend.complete(&built)
+impl Default for IR {
+    fn default() -> Self {
+        Self {
+            functions: HashMap::new(),
+            external_functions: HashSet::new(),
+        }
+    }
 }
 
-fn handle_token(backend: &mut Box<dyn Backend>, cs: &mut CompileState) {
-    let regexint = Regex::new(r"^-?\d+$").unwrap();
+enum RootDef {
+    Void,
+    Fun(Function),
+    Include,
+    Linkin(String),
+}
 
-    // this should actually only be used for defintions that need their own body and meta stack :C, allocating a new body is unnecessary otherwise
-    macro_rules! new_definition {
-        ($variant:ident) => {{
-            cs.defnstack.push(DefinitionTypes::$variant);
-            cs.metastack.push(vec![]);
-            cs.bodystack.push(String::new());
-        }};
+/*
+impl RootDef {
+    fn fun_body(&mut self, act: Action) {
+        match self {
+            Self::Fun(func) => func.body.push(act),
+            _ => panic!("Can only use actions inside of a function"),
+        }
     }
+}*/
 
-    macro_rules! add_method {
-        ($variant:ident) => {
-            let meta = cs.metastack.pop().expect("no meta");
-            let body = cs.bodystack.pop().expect("no body");
-            let ts = cs.typestack.pop().expect("no type");
-            let vs = cs.voidstack.pop().expect("no void");
+#[derive(Debug, PartialEq, Clone)]
+enum DataType {
+    Int,
+    Str,
+    Bool,
+}
 
-            let class = crate::state::MethodClass::$variant;
-
-            let fname = meta
-                .get(0)
-                .unwrap_or_else(|| cs.throw_error("No method name provided"));
-
-            // if fname == "main" {
-            //     cs.throw_error("main must be defined as an action")
-            // }
-
-            cs.varscopes.pop();
-            cs.methods.insert(
-                fname.clone(),
-                Method {
-                    name: fname.clone(),
-                    code: body.clone(),
-                    class: class,
-                    itypes: vs,
-                    etypes: ts,
-                },
-            );
-
-            let f = backend.create_function(fname.as_ref(), body);
-            cs.add2body(&f);
-        };
+impl DataType {
+    fn ident(&self) -> String {
+        match self {
+            Self::Int => "int".to_string(),
+            Self::Str => "str".to_string(),
+            Self::Bool => "bool".to_string(),
+        }
     }
+}
 
-    macro_rules! add_then_block {
-        () => {
-            let body = cs.bodystack.pop().unwrap();
-            cs.varscopes.pop();
+#[derive(Debug, PartialEq)]
+pub struct Function {
+    pub name: String,
+    pub body: Vec<Action>,
+    // holds compile-time types for analysis and outputs after
+    typestack: Vec<DataType>,
+    // holds externally dug/assumed input types
+    deepstack: Vec<DataType>,
+}
 
-            cs.expect_no_type_footprint();
-
-            let inelect = cs.defnstack.last().unwrap() == &DefinitionTypes::Elect;
-
-            cs.add2body(&backend.create_conditional_statement(body, inelect));
-        };
-    }
-
-    macro_rules! add_elect_block {
-        () => {
-            let body = cs.bodystack.pop().unwrap();
-            cs.add2body(&backend.create_elect_block(body));
-        };
-    }
-
-    macro_rules! add_loop_block {
-        () => {
-            let body = cs.bodystack.pop().unwrap();
-            //cs.varscopes.pop();
-
-            cs.expect_no_type_footprint();
-
-            cs.add2body(&backend.create_loop_block(body));
-        };
-    }
-
-    macro_rules! add_builtin {
-        ($prop:ident) => {{
-            cs.add2body(backend.$prop())
-        }};
-    }
-
-    macro_rules! add_module {
-        () => {
-            let _body = cs.bodystack.pop().unwrap();
-        };
-    }
-
-    macro_rules! check_terminator {
-        ($expected:ident) => {
-            if cs
-                .defnstack
-                .pop()
-                .unwrap_or_else(|| cs.throw_error("no block to end"))
-                != DefinitionTypes::$expected
-            {
-                cs.throw_error(concat!(
-                    "Misplaced ",
-                    stringify!($expected),
-                    " block ending"
-                ));
-            }
-        };
-    }
-
-    match cs.word.clone().as_ref() {
-        // needs higher priority than fun & act keywords
-        x if *cs.defnstack.last().unwrap_or(&DefinitionTypes::Negative)
-            == DefinitionTypes::Linkin
-            && cs.metastack.last().unwrap().len() < 2 =>
-        {
-            cs.metastack.last_mut().unwrap().push(x.into());
-            // if we have all the arguments we needed
-            if cs.metastack.last_mut().unwrap().len() == 2 {
-                let mut meta = cs.metastack.pop().unwrap();
-                cs.defnstack.pop(); // end our defintion
-
-                let class = meta.remove(0);
-                let mname = meta.remove(0);
-
-                cs.methods.insert(
-                    mname.clone(),
-                    Method {
-                        name: mname.clone(),
-                        code: "LINKED IN".to_string(),
-                        class: match class.as_ref() {
-                            "fun" => MethodClass::Function,
-                            "act" => MethodClass::Action,
-                            other => cs.throw_error(&format!("Invalid link-in class {other}")),
-                        },
-                        // TODO: explicit typedef for linked in methods
-                        itypes: vec![],
-                        etypes: vec![],
-                    },
-                );
-
-                cs.add2body(&backend.linkin_function(&mname));
-            }
-        }
-
-        f if *cs.defnstack.last().unwrap_or(&DefinitionTypes::Negative)
-            == DefinitionTypes::Include =>
-        {
-            cs.defnstack.pop();
-            let mut pat = String::from(f);
-            pat.push_str(".dry");
-            let included_content =
-                String::from_utf8(fs::read(&pat).expect("Could not locate include")).unwrap();
-
-            // Save current file context
-            cs.file_stack
-                .push((cs.current_file.clone(), cs.linenumber - 1));
-            cs.current_file = pat.clone();
-            cs.linenumber = 1; // Start at line 1 for the included file
-            cs.tokenumber = 0;
-
-            // Track length of included content so we know when it's done
-            cs.prepend_remaining = included_content.len();
-            cs.prepend.push_str(&included_content);
-        }
-
-        v if *cs.defnstack.last().unwrap_or(&DefinitionTypes::Negative)
-            == DefinitionTypes::Variable =>
-        {
-            cs.defnstack.pop();
-            let vname = v;
-
-            if cs.methods.contains_key(vname) || cs.variable_in_scope(vname).is_some() {
-                println!("{:?}", cs.varscopes);
-                cs.throw_error(&format!(
-                    "cant define variable, symbol {vname} is already taken"
-                ))
-            }
-
-            let vtype = cs.pop_type();
-
-            cs.varscopes
-                .last_mut()
-                .unwrap()
-                .insert(vname.to_string(), vtype);
-            cs.add2body(&backend.create_variable(vname));
-        }
-
-        "fun:" | "fun" => {
-            new_definition!(Function);
-            cs.grow_varscopes();
-            cs.grow_typestack();
-            cs.grow_voidstack();
-        }
-
-        ":fun" => {
-            check_terminator!(Function);
-            add_method!(Function);
-        }
-
-        "act:" | "act" => {
-            new_definition!(Action);
-            cs.grow_varscopes();
-            cs.grow_typestack();
-            cs.grow_voidstack();
-        }
-
-        ":act" => {
-            check_terminator!(Action);
-            add_method!(Action);
-        }
-
-        // this keyword is funamentally unsafe, consider adding changing to unsafe_linkin or something like that
-        // or put it into an unsafe: block
-        "linkin" => {
-            cs.defnstack.push(DefinitionTypes::Linkin);
-            cs.grow_metastack();
-        }
-
-        "include" | "include:" => {
-            cs.defnstack.push(DefinitionTypes::Include);
-        }
-
-        "then" | "then:" => {
-            cs.expect_types(&[ValueTypes::Binary]);
-            cs.defnstack.push(DefinitionTypes::Then);
-            cs.grow_bodystack();
-            cs.grow_varscopes();
-            cs.grow_typestack();
-            cs.grow_voidstack();
-        }
-
-        ":then" => {
-            check_terminator!(Then);
-            add_then_block!();
-        }
-
-        "elect" | "elect:" | "when" | "when:" => {
-            cs.defnstack.push(DefinitionTypes::Elect);
-            cs.grow_bodystack();
-        }
-
-        ":elect" | ":when" => {
-            add_elect_block!();
-        }
-
-        "loop" | "loop:" | "cycle" | "cycle:" => {
-            cs.defnstack.push(DefinitionTypes::Loop);
-            cs.grow_bodystack();
-            cs.grow_typestack();
-            cs.grow_voidstack();
-        }
-
-        ":loop" | ":cycle" => {
-            check_terminator!(Loop);
-            add_loop_block!();
-        }
-
-        "break" => {
-            cs.add2body(&backend.loop_break());
-        }
-
-        "return" => {
-            cs.add2body(&backend.method_return());
-        }
-
-        "var" | "var:" => {
-            cs.defnstack.push(DefinitionTypes::Variable);
-        }
-
-        "module" => {
-            cs.defnstack.push(DefinitionTypes::Module);
-            cs.grow_bodystack();
-            cs.grow_metastack();
-        }
-
-        ":module" => {
-            check_terminator!(Module);
-            add_module!();
-        }
-
-        "struct" => {}
-
-        ";" | "end" => {
-            match cs
-                .defnstack
-                .pop()
-                .unwrap_or_else(|| cs.throw_error(" - Misplaced ;"))
-            {
-                // keep {} notation instead of , for the macros to work
-                DefinitionTypes::Function => {
-                    add_method!(Function);
-                }
-                DefinitionTypes::Action => {
-                    add_method!(Action);
-                }
-                DefinitionTypes::Then => {
-                    add_then_block!();
-                }
-                DefinitionTypes::Loop => {
-                    add_loop_block!();
-                }
-                DefinitionTypes::Elect => {
-                    add_elect_block!();
-                }
-                DefinitionTypes::Module => {
-                    add_module!();
-                }
-                _ => todo!(),
-            }
-        }
-
-        _mac if (false) => {} // future for macro expansion
-
-        // TODO: optimize this into an argcount stack, which decrements top on each metastack push
-        // TODO ALT basically all of these just grab x args, but maybe in the future they will also perform immediate work with them, so who knows actually?
-        // TODO ALT just break this into a bunch of macro for ease of use & reading
-        fname
-            if *cs.defnstack.last().unwrap_or(&DefinitionTypes::Negative)
-                == DefinitionTypes::Function
-                && cs.metastack.last().unwrap().is_empty() =>
-        {
-            cs.metastack.last_mut().unwrap().push(fname.into())
-        }
-
-        aname
-            if *cs.defnstack.last().unwrap_or(&DefinitionTypes::Negative)
-                == DefinitionTypes::Action
-                && cs.metastack.last().unwrap().is_empty() =>
-        {
-            cs.metastack.last_mut().unwrap().push(aname.into())
-        }
-
-        // body code must start here
-
-        // if let Some(_) is experimental here, so double chcking is required
-        metname if cs.methods.contains_key(metname) => {
-            let met = cs.methods.get(metname).unwrap();
-            if met.class == MethodClass::Action {
-                cs.before_action();
-            }
-            let it = met.itypes.clone();
-            let et = met.etypes.clone();
-            cs.expect_types(&it);
-            cs.add2body(&backend.user_function(metname));
-            cs.push_types(&et);
-        }
-
-        var if var.starts_with('$') => {
-            let vname = var.strip_prefix('$').unwrap();
-            if let Some(t) = cs.variable_in_scope(vname) {
-                cs.push_type(t);
-                cs.add2body(&backend.read_variable(vname));
+impl Function {
+    // inputs in ergonomic order (right newest/top)
+    fn consume_types(&mut self, inputs: &[DataType]) {
+        let mut expect = Vec::with_capacity(inputs.len());
+        let mut actual = Vec::with_capacity(inputs.len());
+        for dt in inputs.iter().rev() {
+            if let Some(present) = self.typestack.pop() {
+                actual.push(present.ident());
+                expect.push(dt.ident());
             } else {
-                cs.throw_error(&format!("Variable '{vname}' not in scope"))
+                self.deepstack.push(dt.clone());
             }
         }
+        assert_eq!(expect, actual);
+    }
 
-        num if regexint.is_match(num) => {
-            cs.add2body(&backend.push_integer(num));
-            cs.push_type(ValueTypes::Number);
-        }
+    // inputs & outputs in ergonomic order (right newest/top)
+    fn apply_types(&mut self, inputs: &[DataType], outputs: &[DataType]) {
+        self.consume_types(inputs);
+        self.typestack.extend_from_slice(outputs);
+    }
+}
 
-        setvar if setvar.ends_with('!') => {
-            let vname = setvar.strip_suffix('!').unwrap();
-            if let Some(t) = cs.variable_in_scope(vname) {
-                cs.add2body(&backend.write_variable(vname));
-                cs.expect_types(&[t])
-            } else {
-                cs.throw_error(&format!("Invalid write to variable {vname}, not found"))
+#[derive(Debug, PartialEq, Clone)]
+pub enum Action {
+    ConstInt(String),
+    ConstBool(bool),
+    ConstStr(String),
+    Call(String),
+    CallExternal(String),
+    // arithmetic
+    Add,
+    Sub,
+    Mul,
+    Div,
+    // comparative
+    Equal,
+    MoreThan,
+    MoreEqualThan,
+    LessThan,
+    LessEqualThan,
+    // logical
+    Not,
+    Both, // and
+}
+
+struct Lexer<'a> {
+    chars: Chars<'a>,
+}
+
+impl Iterator for Lexer<'_> {
+    type Item = String;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let mut word = String::new();
+        let mut isstring = false;
+        loop {
+            match self.chars.next() {
+                None => {
+                    if word.is_empty() {
+                        return None;
+                    }
+
+                    return Some(word);
+                }
+                Some(letter) if isstring => {
+                    word.push(letter);
+
+                    if letter == '\"' {
+                        return Some(word);
+                    }
+                }
+                Some('\"') => {
+                    isstring = true;
+                    word.push('\"');
+                }
+                Some(' ') | Some('\t') | Some('\r') | Some('\n') => {
+                    if word.is_empty() {
+                        continue;
+                    }
+                    return Some(word);
+                }
+                Some(other) => word.push(other),
             }
         }
+    }
+}
 
-        "true" => {
-            add_builtin!(push_true);
-            cs.push_type(ValueTypes::Binary)
-        }
+macro_rules! terminate_rd {
+    ($IR:ident, $rd:ident) => {
+        match $rd {
+            RootDef::Fun(func) => {
+                $IR.functions.insert(func.name.clone(), func);
+            }
+            RootDef::Linkin(symbol) => {
+                $IR.external_functions.insert(symbol);
+            }
+            RootDef::Void => {}
+            _ => todo!(),
+        };
 
-        "false" => {
-            add_builtin!(push_false);
-            cs.push_type(ValueTypes::Binary)
-        }
-        "+" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_add);
-            cs.push_type(ValueTypes::Number);
-        }
-        "-" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_sub);
-            cs.push_type(ValueTypes::Number);
-        }
-        "*" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_mul);
-            cs.push_type(ValueTypes::Number);
-        }
-        "/" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_div);
-            cs.push_type(ValueTypes::Number);
-        }
-        "mod" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_mod);
-            cs.push_type(ValueTypes::Number);
-        }
-        "^" | "copy" => {
-            cs.expect_types(&[ValueTypes::Number]);
-            add_builtin!(fun_copy);
-            cs.push_type(ValueTypes::Number);
-            cs.push_type(ValueTypes::Number);
-        }
-        "v" | "drop" => {
-            let _t = cs.pop_type();
-            add_builtin!(fun_drop);
-        }
-        "swap" => {
-            let t1 = cs.pop_type();
-            let t2 = cs.pop_type();
-            add_builtin!(fun_swap);
-            cs.push_type(t1);
-            cs.push_type(t2);
-        }
-        "equals?" | "=?" => {
-            let _t2 = cs.pop_type();
-            let _t1 = cs.pop_type();
-            add_builtin!(fun_simple_equality);
-            cs.push_type(ValueTypes::Binary);
-        }
-        "nequals?" | "!=?" => {
-            let _t2 = cs.pop_type();
-            let _t1 = cs.pop_type();
-            add_builtin!(fun_simple_non_equality);
-            cs.push_type(ValueTypes::Binary);
-        }
-        "not" => {
-            cs.expect_types(&[ValueTypes::Binary]);
-            add_builtin!(fun_logical_not);
-            cs.push_type(ValueTypes::Binary);
-        }
-        "either?" => {
-            cs.expect_types(&[ValueTypes::Binary, ValueTypes::Binary]);
-            add_builtin!(fun_logical_or);
-            cs.push_type(ValueTypes::Binary);
-        }
-        "both?" => {
-            cs.expect_types(&[ValueTypes::Binary, ValueTypes::Binary]);
-            add_builtin!(fun_logical_and);
-            cs.push_type(ValueTypes::Binary);
-        }
-        "greater?" | ">?" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_num_greater);
-            cs.push_type(ValueTypes::Binary);
-        }
-        ">=?" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_num_greater_or_equal);
-            cs.push_type(ValueTypes::Binary);
-        }
-        "<?" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_num_less_than);
-            cs.push_type(ValueTypes::Binary);
-        }
-        "=<?" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_num_less_than_or_equal);
-            cs.push_type(ValueTypes::Binary);
-        }
-        "xor" => {
-            cs.expect_types(&[ValueTypes::Number, ValueTypes::Number]);
-            add_builtin!(fun_exclusive_or);
-            cs.push_type(ValueTypes::Number);
+        //$rd = RootDef::Void; // safety in case we terminate without a new root defintion
+    };
+}
+
+pub fn validate_identifier(s: String) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").unwrap());
+
+    if re.is_match(&s) {
+        Some(s)
+    } else {
+        None
+    }
+}
+
+pub fn front_pass(code: &str) -> IR {
+    let mut ir = IR::default();
+    let mut lex = Lexer {
+        chars: code.chars(),
+    };
+    let mut rd = RootDef::Void;
+    while let Some(word) = lex.next() {
+        match word.as_ref() {
+            "fun" => {
+                terminate_rd!(ir, rd);
+                rd = RootDef::Fun(Function {
+                    name: validate_identifier(lex.next().expect("No function name provided"))
+                        .expect("Invalid identifier for function name"),
+                    body: vec![],
+                    typestack: vec![],
+                    deepstack: vec![],
+                });
+                continue;
+            },
+            "linkin" => {
+                terminate_rd!(ir, rd);
+                // TODO: we only handle function symbols for now
+                rd = RootDef::Linkin(lex.next().expect("No external function symbol provided"));
+                continue;
+            }
+            _ => {}
         }
 
-        word => cs.throw_error(&format!("Unknown token '{}'", word)),
+        match rd {
+            RootDef::Fun(ref mut f) => match word.as_ref() {
+                n if "0123456789-".contains(n.chars().nth(0).unwrap()) => {
+                    f.body.push(Action::ConstInt(n.to_string()));
+                    f.typestack.push(DataType::Int);
+                }
+                t if t.chars().nth(0) == Some('\"') => {
+                    if t.chars().last() != Some('\"') {
+                        panic!("Unterminated string");
+                    }
+                    let mut trimmed = String::from(t);
+                    trimmed.remove(0);
+                    trimmed.pop();
+                    f.body.push(Action::ConstStr(trimmed));
+                    f.typestack.push(DataType::Str);
+                }
+                "true" => {
+                    f.apply_types(&[], &[DataType::Bool]);
+                    f.body.push(Action::ConstBool(true))
+                }
+                "false" => {
+                    f.apply_types(&[], &[DataType::Bool]);
+                    f.body.push(Action::ConstBool(false))
+                }
+                "add" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.body.push(Action::Add)
+                }
+                "sub" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.body.push(Action::Sub);
+                }
+                "mul" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.body.push(Action::Mul)
+                }
+                "div" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.body.push(Action::Div)
+                }
+                "is" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::Equal)
+                }
+                ">" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::MoreThan)
+                }
+                ">=" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::MoreEqualThan)
+                }
+                "<" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::LessThan)
+                }
+                "<=" => {
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.body.push(Action::LessEqualThan)
+                }
+                "not" => {
+                    f.apply_types(&[DataType::Bool], &[DataType::Bool]);
+                    f.body.push(Action::Not)
+                }
+                "both" => {
+                    f.apply_types(&[DataType::Bool, DataType::Bool], &[DataType::Bool]);
+                    f.body.push(Action::Both)
+                }
+                ">>" => {
+                    todo!()
+                }
+                "<<" => {
+                    todo!()
+                }
+
+                // TODO: deprecate when type annotations in linkins are stable
+                "dropint" => {
+                    f.apply_types(&[DataType::Int], &[]);
+                }
+                "dropstr" => {
+                    f.apply_types(&[DataType::Str], &[]);
+                }
+
+                // if let guards are experimentals >:(
+                fname if ir.functions.contains_key(fname) => {
+                    let called = ir.functions.get(fname).unwrap();
+                    f.apply_types(&called.deepstack, &called.typestack);
+                    f.body.push(Action::Call(fname.to_string()));
+                }
+
+                // if let guards are experimentals >:(
+                fname if ir.external_functions.contains(fname) => {
+                    f.body.push(Action::CallExternal(fname.to_string()));
+                }
+
+                idk => panic!("Unknown word: {}", idk),
+            },
+            RootDef::Include => {
+                todo!()
+            },
+            RootDef::Void => {},
+            RootDef::Linkin(_) => panic!("should be unreachable (i think)"),
+        }
+    }
+    terminate_rd!(ir, rd);
+    return ir;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic;
+
+    fn simpl_acts(code: &str) -> Vec<Action> {
+        front_pass(&format!("fun main {}", code))
+            .functions
+            .get("main")
+            .unwrap()
+            .body
+            .clone()
+    }
+
+    fn simpl_typestack(code: &str) -> Vec<DataType> {
+        front_pass(&format!("fun main {}", code))
+            .functions
+            .get("main")
+            .unwrap()
+            .typestack
+            .clone()
+    }
+
+    fn simpl_deepstack(code: &str) -> Vec<DataType> {
+        front_pass(&format!("fun main {}", code))
+            .functions
+            .get("main")
+            .unwrap()
+            .deepstack
+            .clone()
+    }
+
+    #[test]
+    fn linkin() {
+        assert_eq!(front_pass("fun foo linkin park fun bar").external_functions.len(), 1); // lol
+    }
+
+    #[test]
+    fn number_push() {
+        assert_eq!(
+            *simpl_acts("42 -6 09"),
+            [
+                Action::ConstInt("42".to_string()),
+                Action::ConstInt("-6".to_string()),
+                Action::ConstInt("09".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn fun_type_consume() {
+        // check internal for right ordering
+
+        let mut foo = Function {
+            body: vec![],
+            deepstack: vec![],
+            typestack: vec![DataType::Int, DataType::Str],
+            name: "".to_string(),
+        };
+
+        foo.consume_types(&[DataType::Int, DataType::Str]);
+
+        // simple type check for outputs
+        assert_eq!(*simpl_typestack("10 5 add 2 mul"), [DataType::Int]);
+
+        // check deep order
+        assert_eq!(
+            *simpl_deepstack("1 add mul mul"),
+            [DataType::Int, DataType::Int, DataType::Int]
+        );
+
+        // function call
+        front_pass("fun true\n1 1 is    fun check\n77 true not");
+    }
+
+    #[test]
+    fn bools() {
+        front_pass("fun main true false both");
+    }
+
+    #[test]
+    fn lexing() {
+        let lx = Lexer {
+            chars: "abc \"one word\" xyz".chars(),
+        };
+        assert_eq!(
+            &lx.collect::<Vec<String>>(),
+            &["abc", "\"one word\"", "xyz"]
+        );
+    }
+
+    #[test]
+    fn strings() {
+        assert_eq!(
+            simpl_acts("\"hello, world!\""),
+            &[Action::ConstStr("hello, world!".to_string())]
+        );
+
+        let result = panic::catch_unwind(|| simpl_acts("\"unterminated string"));
+        assert!(result.is_err());
     }
 }

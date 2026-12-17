@@ -1,5 +1,10 @@
-linkin act _x_print_string
-linkin act _x_print_int
+linkin __print_string__
+linkin __print_int__
 
-act prints _x_print_string ;
-act printi _x_print_int ;
+fun prints dropstr __print_string__
+fun printi dropint __print_int__
+
+
+
+
+

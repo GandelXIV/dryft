@@ -1,4 +1,3 @@
-include: std/io
+fun main 
 
-act: main
-	"Hello, World!\n" prints ;
+"Hello, World!\n" prints
