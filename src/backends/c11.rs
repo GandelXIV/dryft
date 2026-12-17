@@ -21,8 +21,13 @@ use crate::frontend::Action;
 
 
 pub fn codegen(ir: &IR) -> String {
-	let mut body = include_str!("c11.c").to_string();
+	let mut body = String::new();
 	
+	// c11.c calls df_main before it can be defined -> prototype it first
+	body.push_str("void df_main();\n");
+
+	body.push_str(include_str!("c11.c"));
+
 	for ext in ir.external_functions.iter() {
 		body.push_str(&format!("void {}();\n", ext));
 	}
