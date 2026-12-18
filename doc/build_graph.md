@@ -5,7 +5,7 @@ flowchart TD
 source[source.dry] --> frontend([frontend])
 stdlib[stdlib.dry] --> frontend
 frontend --> innerIR[inner IR]
-innerIR --> backend(backend)
+innerIR --> backend([backend])
 backend --> IR[outter IR/assembly]
 IR --> assembler([assembler])
 assembler --> obj1[object]
