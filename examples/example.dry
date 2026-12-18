@@ -7,7 +7,7 @@ fun identity
 
 fun main
 
-identity"this is a string"identity # strings can act as separators intead of whitespace #
+identity"this is a string"identity# strings and comments can act as separators intead of whitespace #identity
 
 "5 + 4 = " prints
 5 4 add printi nl

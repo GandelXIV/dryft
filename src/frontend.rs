@@ -128,7 +128,18 @@ pub enum Action {
 
 struct Lexer<'a> {
     chars: Chars<'a>,
-    strsep: bool,
+    strsep: bool, // string separation
+    comsep: bool, // comment separation
+}
+
+impl<'a> Lexer<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            chars: text.chars(),
+            strsep: false,
+            comsep: false,
+        }
+    }
 }
 
 impl Iterator for Lexer<'_> {
@@ -145,6 +156,12 @@ impl Iterator for Lexer<'_> {
             word.push('\"');
             isstring = true;
             self.strsep = false;
+        }
+
+        // same as above
+        if self.comsep {
+            iscomment = true;
+            self.comsep = false;
         }
 
         loop {
@@ -165,6 +182,10 @@ impl Iterator for Lexer<'_> {
                     }
                 }
                 Some('#') => {
+                    if !word.is_empty() {
+                        self.comsep = true;
+                        return Some(word);
+                    }
                     iscomment = true;
                 }
                 Some(letter) if isstring => {
@@ -224,10 +245,7 @@ pub fn validate_identifier(s: String) -> Option<String> {
 
 pub fn front_pass(code: &str) -> IR {
     let mut ir = IR::default();
-    let mut lex = Lexer {
-        chars: code.chars(),
-        strsep: false,
-    };
+    let mut lex = Lexer::new(code);
     let mut rd = RootDef::Void;
     while let Some(word) = lex.next() {
         match word.as_ref() {
@@ -441,10 +459,7 @@ mod tests {
 
     #[test]
     fn lexing() {
-        let lx = Lexer {
-            chars: "abc \"one word\" xyz".chars(),
-            strsep: false,
-        };
+        let lx = Lexer::new("abc \"one word\" xyz");
         assert_eq!(
             &lx.collect::<Vec<String>>(),
             &["abc", "\"one word\"", "xyz"]
