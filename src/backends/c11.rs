@@ -32,6 +32,11 @@ pub fn codegen(ir: &IR) -> String {
 		body.push_str(&format!("void {}();\n", ext));
 	}
 
+	// places prototypes above rest to avoid calls to yet undefined functions
+	for (fname, _) in ir.functions.iter() {
+		body.push_str(&format!("void df_{}();\n", &fname));
+	}
+
 	for (name, func) in ir.functions.iter() {
 		body.push_str(&format!("void df_{}() {{", &name));
 		for act in func.body.iter() {
