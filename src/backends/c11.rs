@@ -26,6 +26,8 @@ pub fn codegen(ir: &IR) -> String {
 	// c11.c calls df_main before it can be defined -> prototype it first
 	body.push_str("void df_main();\n");
 
+	body.push_str(&format!("\n#define STACK_SIZE {}\n", ir.config.maxdatadepth));
+
 	body.push_str(include_str!("c11.c"));
 
 	for ext in ir.external_functions.iter() {

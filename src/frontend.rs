@@ -25,6 +25,7 @@ use std::sync::OnceLock;
 pub struct IR {
     pub functions: HashMap<String, Function>,
     pub external_functions: HashSet<String>,
+    pub config: Config,
 }
 
 impl Default for IR {
@@ -32,6 +33,7 @@ impl Default for IR {
         Self {
             functions: HashMap::new(),
             external_functions: HashSet::new(),
+            config: Config::default(),
         }
     }
 }
@@ -97,9 +99,13 @@ impl Function {
     }
 
     // inputs & outputs in ergonomic order (right newest/top)
-    fn apply_types(&mut self, inputs: &[DataType], outputs: &[DataType]) {
+    fn apply_types(&mut self, inputs: &[DataType], outputs: &[DataType], cfg: &Config) {
         self.consume_types(inputs);
         self.typestack.extend_from_slice(outputs);
+
+        if self.typestack.len() > cfg.maxdatadepth {
+            panic!("data stack overflow")
+        }
     }
 }
 
@@ -219,6 +225,9 @@ macro_rules! terminate_rd {
     ($IR:ident, $rd:ident) => {
         match $rd {
             RootDef::Fun(func) => {
+                if func.name == "main" && func.deepstack.len() > 0 {
+                    panic!("the main function must not expect outside types");
+                }
                 $IR.functions.insert(func.name.clone(), func);
             }
             RootDef::Linkin(symbol) => {
@@ -243,10 +252,25 @@ pub fn validate_identifier(s: String) -> Option<String> {
     }
 }
 
+#[derive(Debug)]
+#[derive(PartialEq)]
+pub struct Config {
+    pub maxdatadepth: usize, // max number of items on the data stack, (pre)determined at compile time, removes need for bound checking
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            maxdatadepth: 1000,
+        }
+    }
+}
+
 pub fn front_pass(code: &str) -> IR {
     let mut ir = IR::default();
     let mut lex = Lexer::new(code);
     let mut rd = RootDef::Void;
+    let cfg = &mut ir.config; // could be removed in favor of ir.config, but im lazy
     while let Some(word) = lex.next() {
         match word.as_ref() {
             "fun" => {
@@ -286,55 +310,55 @@ pub fn front_pass(code: &str) -> IR {
                     f.typestack.push(DataType::Str);
                 }
                 "true" => {
-                    f.apply_types(&[], &[DataType::Bool]);
+                    f.apply_types(&[], &[DataType::Bool], &cfg);
                     f.body.push(Action::ConstBool(true))
                 }
                 "false" => {
-                    f.apply_types(&[], &[DataType::Bool]);
+                    f.apply_types(&[], &[DataType::Bool], &cfg);
                     f.body.push(Action::ConstBool(false))
                 }
                 "add" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
                     f.body.push(Action::Add)
                 }
                 "sub" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
                     f.body.push(Action::Sub);
                 }
                 "mul" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
                     f.body.push(Action::Mul)
                 }
                 "div" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int]);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
                     f.body.push(Action::Div)
                 }
                 "is" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::Equal)
                 }
                 ">" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::MoreThan)
                 }
                 ">=" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::MoreEqualThan)
                 }
                 "<" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::LessThan)
                 }
                 "<=" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool]);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::LessEqualThan)
                 }
                 "not" => {
-                    f.apply_types(&[DataType::Bool], &[DataType::Bool]);
+                    f.apply_types(&[DataType::Bool], &[DataType::Bool], &cfg);
                     f.body.push(Action::Not)
                 }
                 "both" => {
-                    f.apply_types(&[DataType::Bool, DataType::Bool], &[DataType::Bool]);
+                    f.apply_types(&[DataType::Bool, DataType::Bool], &[DataType::Bool], &cfg);
                     f.body.push(Action::Both)
                 }
                 ">>" => {
@@ -344,18 +368,28 @@ pub fn front_pass(code: &str) -> IR {
                     todo!()
                 }
 
+                // reserved keywords
+
+                // TODO: implement recurrsion only through spec keyword. Handle stack checking in.
+                "recur" => todo!(),
+
+                // block that holds kv pairs overwriting the deafult config
+                "config" => todo!(),
+
+
+
                 // TODO: deprecate when type annotations in linkins are stable
                 "dropint" => {
-                    f.apply_types(&[DataType::Int], &[]);
+                    f.apply_types(&[DataType::Int], &[], &cfg);
                 }
                 "dropstr" => {
-                    f.apply_types(&[DataType::Str], &[]);
+                    f.apply_types(&[DataType::Str], &[], &cfg);
                 }
 
                 // if let guards are experimentals >:(
                 fname if ir.functions.contains_key(fname) => {
                     let called = ir.functions.get(fname).unwrap();
-                    f.apply_types(&called.deepstack, &called.typestack);
+                    f.apply_types(&called.deepstack, &called.typestack, &cfg);
                     f.body.push(Action::Call(fname.to_string()));
                 }
 
@@ -392,22 +426,23 @@ mod tests {
     }
 
     fn simpl_typestack(code: &str) -> Vec<DataType> {
-        front_pass(&format!("fun main {}", code))
+        front_pass(&format!("fun foo {}", code))
             .functions
-            .get("main")
+            .get("foo")
             .unwrap()
             .typestack
             .clone()
     }
 
     fn simpl_deepstack(code: &str) -> Vec<DataType> {
-        front_pass(&format!("fun main {}", code))
+        front_pass(&format!("fun foo {}", code))
             .functions
-            .get("main")
+            .get("foo")
             .unwrap()
             .deepstack
             .clone()
     }
+    
 
     #[test]
     fn linkin() {

@@ -1,7 +1,7 @@
 backend = "c11"
 dependencies = [ "gcc" ]
 intermediate = "build/ir.c"
-natives = "gcc native/stdc/std.c -c -fPIE -o build/stdc.o"
 assemble = "gcc -c -o build/ir.o -w build/ir.c"
+natives = "gcc native/stdc/std.c -c -fPIE -o build/stdc.o"
 link = "gcc build/ir.o build/stdc.o -o a.out"
 interpret = "./a.out"

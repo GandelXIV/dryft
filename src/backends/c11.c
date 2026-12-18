@@ -15,29 +15,25 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+// TODO: move this to a jinja/other template
+
 #include <stdio.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
-#define STACK_SIZE 1000
-
 int64_t stack [STACK_SIZE];
 int64_t* sptr = stack;
 int last_condition = false;
 
+// no bound check because its handled by the type system
 extern void dryft_push(int64_t x) {
   *sptr = x;
   sptr += 1;
-  if (sptr >= stack + STACK_SIZE) {
-    // PANIC handle
-  }
 }
 
+// see above
 extern int64_t dryft_pop() {
-  if (sptr <= 0) {
-    // PANIC
-  }
   sptr -= 1;
   return *sptr;
 }
