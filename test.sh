@@ -10,5 +10,5 @@ RUSTFLAGS=-Awarnings cargo test
 $CR examples/hello.dry
 $TS test/hello.txt
 
-#$CR examples/fizzbuzz.dry
-#$TS test/fizzbuzz.txt
+$CR examples/example.dry
+$TS test/example.txt

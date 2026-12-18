@@ -128,6 +128,7 @@ pub enum Action {
 
 struct Lexer<'a> {
     chars: Chars<'a>,
+    strsep: bool,
 }
 
 impl Iterator for Lexer<'_> {
@@ -136,6 +137,16 @@ impl Iterator for Lexer<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         let mut word = String::new();
         let mut isstring = false;
+        let mut iscomment = false;
+
+        // last word was separated with a new string definition, 
+        // and since we can simply void the iteration, we use this hack
+        if self.strsep {
+            word.push('\"');
+            isstring = true;
+            self.strsep = false;
+        }
+
         loop {
             match self.chars.next() {
                 None => {
@@ -145,6 +156,14 @@ impl Iterator for Lexer<'_> {
 
                     return Some(word);
                 }
+                Some(letter) if iscomment => {
+                    if letter == '#' {
+                        iscomment = false;
+                    }
+                }
+                Some('#') => {
+                    iscomment = true;
+                }
                 Some(letter) if isstring => {
                     word.push(letter);
 
@@ -153,6 +172,10 @@ impl Iterator for Lexer<'_> {
                     }
                 }
                 Some('\"') => {
+                    if !word.is_empty() {
+                        self.strsep = true;
+                        return Some(word);
+                    }
                     isstring = true;
                     word.push('\"');
                 }
@@ -200,6 +223,7 @@ pub fn front_pass(code: &str) -> IR {
     let mut ir = IR::default();
     let mut lex = Lexer {
         chars: code.chars(),
+        strsep: false,
     };
     let mut rd = RootDef::Void;
     while let Some(word) = lex.next() {
@@ -416,6 +440,7 @@ mod tests {
     fn lexing() {
         let lx = Lexer {
             chars: "abc \"one word\" xyz".chars(),
+            strsep: false,
         };
         assert_eq!(
             &lx.collect::<Vec<String>>(),
