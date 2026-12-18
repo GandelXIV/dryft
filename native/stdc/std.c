@@ -1,9 +1,11 @@
 #include <stdlib.h>
 #include <stdio.h> // DO NOT USE printf(), doesnt work with NASM64 for some reason (probably variadic args)
 #include <stddef.h>
+#include <stdint.h>
 
-void dryft_push(size_t);
-size_t dryft_pop();
+// must match the definitions in src/backends/c11.c
+void dryft_push(int64_t);
+int64_t dryft_pop();
 void dryft_main();
 
 
@@ -35,15 +37,20 @@ void __size_t_to_string__(size_t num, char *buf) {
 
 
 void __print_string__() {
-	char* a = (char*) dryft_pop();
+	char* a = (char*)(intptr_t) dryft_pop();
 	fputs(a, stdout);
 }
 
 void __print_int__() {
 	// dynamic allocation is not necessary, I used it to test if stdlib works fine
-	size_t a = dryft_pop();
+	int64_t a = dryft_pop();
+	size_t magnitude = (size_t) a;
+	if (a < 0) {
+		fputs("-", stdout);
+		magnitude = 0 - magnitude; // unsigned, so the smallest int can't overflow
+	}
 	char* buf = (char*) malloc(512);
-	__size_t_to_string__(a, buf);
+	__size_t_to_string__(magnitude, buf);
 	fputs(buf, stdout);
 	free((void*) buf);
 }

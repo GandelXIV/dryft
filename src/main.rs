@@ -30,7 +30,7 @@ use std::env;
 struct Target {
     backend: String,
     intermediate: PathBuf,
-    stdlib: String,
+    natives: String,
     assemble: String,
     link: String,
     interpret: String,
@@ -62,7 +62,7 @@ fn compile(code: &str, targetpath: &Path) {
 
     let cg = backends::back_pass(&ir, bc);
     std::fs::write(target.intermediate, cg).unwrap();
-    bash(&target.stdlib);
+    bash(&target.natives);
     bash(&target.assemble);
     bash(&target.link);
 }

@@ -17,15 +17,16 @@
 
 #include <stdio.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdbool.h>
 
 #define STACK_SIZE 1000
 
-size_t stack [STACK_SIZE];
-size_t* sptr = stack;
+int64_t stack [STACK_SIZE];
+int64_t* sptr = stack;
 int last_condition = false;
 
-extern void dryft_push(size_t x) {
+extern void dryft_push(int64_t x) {
   *sptr = x;
   sptr += 1;
   if (sptr >= stack + STACK_SIZE) {
@@ -33,7 +34,7 @@ extern void dryft_push(size_t x) {
   }
 }
 
-extern size_t dryft_pop() {
+extern int64_t dryft_pop() {
   if (sptr <= 0) {
     // PANIC
   }
@@ -41,7 +42,7 @@ extern size_t dryft_pop() {
   return *sptr;
 }
 
-inline static size_t top() {
+inline static int64_t top() {
   return *sptr;
 }
 
@@ -56,25 +57,25 @@ inline static void mul() {
 }
 
 inline static void sub() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a - b);
 }
 
 inline static void div() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a / b);
 }
 
 inline static void mod() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a % b);
 }
 
 inline static void copy() {
-  size_t a = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a);
   dryft_push(a);
 }
@@ -84,68 +85,68 @@ inline static void drop() {
 }
 
 inline static void swap() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(b);
   dryft_push(a);
 }
 
 inline static void simple_equality() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a == b);
 }
 
 inline static void simple_non_equality() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a != b);
 }
 
 inline static void logical_not() {
-  size_t a = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(! a);
 }
 
 inline static void logical_and() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a && b);
 }
 
 inline static void logical_or() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a || b);
 }
 
 inline static void num_greater() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a > b);
 }
 
 inline static void num_greater_or_equal() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a >= b);
 }
 
 inline static void num_less_than() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a < b);
 }
 
 inline static void num_less_than_or_equal() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a <= b);
 }
 
 inline static void bw_xor() {
-  size_t b = dryft_pop();
-  size_t a = dryft_pop();
+  int64_t b = dryft_pop();
+  int64_t a = dryft_pop();
   dryft_push(a ^ b);
 }
 

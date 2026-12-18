@@ -42,9 +42,9 @@ pub fn codegen(ir: &IR) -> String {
 		for act in func.body.iter() {
 			let code: String = match act {
 				// parse first so "09" becomes 9 (C reads a leading 0 as octal)
-				Action::ConstInt(n) => format!("dryft_push((size_t)({}));", n.parse::<i64>().unwrap()),
+				Action::ConstInt(n) => format!("dryft_push((int64_t)({}));", n.parse::<i64>().unwrap()),
 				Action::ConstBool(b) => format!("dryft_push({});", b),
-				Action::ConstStr(s) => format!("dryft_push((size_t)(void*) \"{}\");", s),
+				Action::ConstStr(s) => format!("dryft_push((int64_t)(intptr_t) \"{}\");", s),
 				Action::Call(name) => format!("df_{}();", name),
 				Action::CallExternal(name) => format!("{}();", name),
 				Action::Add => "add();".to_string(),
