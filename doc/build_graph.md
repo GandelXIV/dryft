@@ -6,7 +6,7 @@ source[source.dry] --> frontend([frontend])
 stdlib[stdlib.dry] --> frontend
 frontend --> backend([backend])
 backend --> IR[IR]
-IR --> assembler([assembler])
+assembly/IR --> assembler([assembler])
 assembler --> obj1[object]
 nativebind[native bind] --> nativecompiler([native compiler ])
 nativecompiler --> obj2[object]
