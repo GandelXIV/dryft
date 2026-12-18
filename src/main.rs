@@ -37,13 +37,16 @@ struct Target {
 }
 
 fn bash(cmd: &str) {
-    let output = Command::new("bash")
+    let status = Command::new("bash")
         .arg("-c")
         .arg(cmd)
-        .output()
+        .status()
         .expect("Failed to execute bash");
-    println!("{}", String::from_utf8_lossy(&output.stdout).to_string());
-    println!("{}", String::from_utf8_lossy(&output.stderr).to_string());
+
+    if !status.success() {
+        eprintln!("Build step failed ({}): {}", status, cmd);
+        std::process::exit(1);
+    }
 }
 
 fn compile(code: &str, targetpath: &Path) {
