@@ -150,6 +150,9 @@ impl Iterator for Lexer<'_> {
         loop {
             match self.chars.next() {
                 None => {
+                    if iscomment {
+                        panic!("Unclosed # comment")
+                    }
                     if word.is_empty() {
                         return None;
                     }
