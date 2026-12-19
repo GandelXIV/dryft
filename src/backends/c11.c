@@ -15,15 +15,13 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// TODO: move this to a jinja/other template
-
 #include <stdio.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
 int64_t stack [STACK_SIZE];
-int64_t* sptr = stack;
+int64_t* sptr = stack; // points to first free slot in the stack
 int last_condition = false;
 
 // no bound check because its handled by the type system
@@ -35,10 +33,6 @@ extern void dryft_push(int64_t x) {
 // see above
 extern int64_t dryft_pop() {
   sptr -= 1;
-  return *sptr;
-}
-
-inline static int64_t top() {
   return *sptr;
 }
 

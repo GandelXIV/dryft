@@ -22,9 +22,6 @@ use crate::frontend::Action;
 
 pub fn codegen(ir: &IR) -> String {
 	let mut body = String::new();
-	
-	// c11.c calls df_main before it can be defined -> prototype it first
-	body.push_str("void df_main();\n");
 
 	body.push_str(&format!("\n#define STACK_SIZE {}\n", ir.config.maxdatadepth));
 
