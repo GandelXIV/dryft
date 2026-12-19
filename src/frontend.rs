@@ -87,7 +87,7 @@ impl Function {
     fn consume_types(&mut self, inputs: &[DataType]) {
         let mut expect = Vec::with_capacity(inputs.len());
         let mut actual = Vec::with_capacity(inputs.len());
-        for dt in inputs.iter().rev() {
+        for dt in inputs.iter() {
             if let Some(present) = self.typestack.pop() {
                 actual.push(present.ident());
                 expect.push(dt.ident());
@@ -472,7 +472,7 @@ mod tests {
             name: "".to_string(),
         };
 
-        foo.consume_types(&[DataType::Int, DataType::Str]);
+        foo.consume_types(&[DataType::Str, DataType::Int]);
 
         // simple type check for outputs
         assert_eq!(*simpl_typestack("10 5 add 2 mul"), [DataType::Int]);

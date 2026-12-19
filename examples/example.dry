@@ -7,9 +7,14 @@ fun identity
 
 fun one 1 # constants can be defined as constant functions #
 
+fun showcase
+# todo: add swap #
+prints
+printi
+nl
+
 fun main
 
 identity"this is a string"identity# strings and comments can act as separators intead of whitespace #identity
 
-"5 + 4 = " prints
-5 4 add printi nl
+5 4 add "5 + 4 = " showcase
