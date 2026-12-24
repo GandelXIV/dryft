@@ -258,10 +258,13 @@ macro_rules! terminate_rd {
                 }
                 $IR.functions.insert(func.name.clone(), func);
             }
+
             RootDef::Linkin(symbol) => {
                 $IR.external_functions.insert(symbol);
             }
+
             RootDef::Void => {}
+
             _ => todo!(),
         };
 
@@ -314,6 +317,7 @@ pub fn front_pass(code: &str) -> IR {
                 });
                 continue;
             }
+
             "linkin" => {
                 terminate_rd!(ir, rd);
                 // TODO: we only handle function symbols for now
@@ -329,8 +333,9 @@ pub fn front_pass(code: &str) -> IR {
                     f.body.push(Action::ConstInt(n.to_string()));
                     f.typestack.push(DataType::Int);
                 }
+
                 t if t.chars().nth(0) == Some('\"') => {
-                    if t.chars().last() != Some('\"') {
+                    if !t.ends_with('\"') {
                         panic!("Unterminated string");
                     }
                     let mut trimmed = String::from(t);
@@ -339,54 +344,67 @@ pub fn front_pass(code: &str) -> IR {
                     f.body.push(Action::ConstStr(trimmed));
                     f.typestack.push(DataType::Str);
                 }
+
                 "true" => {
-                    f.apply_types(&[], &[DataType::Bool], &cfg);
+                    f.apply_types(&[], &[DataType::Bool], cfg);
                     f.body.push(Action::ConstBool(true))
                 }
+
                 "false" => {
                     f.apply_types(&[], &[DataType::Bool], &cfg);
                     f.body.push(Action::ConstBool(false))
                 }
+                
                 "add" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
                     f.body.push(Action::Add)
                 }
+                
                 "sub" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
                     f.body.push(Action::Sub);
                 }
+                
                 "mul" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
                     f.body.push(Action::Mul)
                 }
+                
                 "div" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
                     f.body.push(Action::Div)
                 }
+
                 "is" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::Equal)
                 }
+
                 ">" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::MoreThan)
                 }
+
                 ">=" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::MoreEqualThan)
                 }
+
                 "<" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::LessThan)
                 }
+
                 "<=" => {
                     f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
                     f.body.push(Action::LessEqualThan)
                 }
+
                 "not" => {
                     f.apply_types(&[DataType::Bool], &[DataType::Bool], &cfg);
                     f.body.push(Action::Not)
                 }
+
                 "both" => {
                     f.apply_types(&[DataType::Bool, DataType::Bool], &[DataType::Bool], &cfg);
                     f.body.push(Action::Both)
@@ -441,6 +459,7 @@ pub fn front_pass(code: &str) -> IR {
                 "dropint" => {
                     f.apply_types(&[DataType::Int], &[], &cfg);
                 }
+
                 "dropstr" => {
                     f.apply_types(&[DataType::Str], &[], &cfg);
                 }
@@ -459,10 +478,13 @@ pub fn front_pass(code: &str) -> IR {
 
                 idk => panic!("Unknown word: {}", idk),
             },
+
             RootDef::Include => {
                 todo!()
             }
+
             RootDef::Void => {}
+
             RootDef::Linkin(_) => panic!("should be unreachable (i think)"),
         }
     }

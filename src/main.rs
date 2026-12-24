@@ -69,6 +69,6 @@ fn compile(code: &str, targetpath: &Path) {
 fn main() {
     let arg = env::args().nth(1).expect("pls gib file tu compil >:(");
     let gcc = std::path::Path::new("src/targets/gcc.toml");
-    compile(&fs::read_to_string(arg).unwrap(), &gcc);
+    compile(&fs::read_to_string(arg).unwrap(), gcc);
     println!("Done!");
 }
