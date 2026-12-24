@@ -35,6 +35,6 @@ impl BackendCode {
 
 pub fn back_pass(ir: &IR, backend: BackendCode) -> String {
     match backend {
-        BackendCode::c11 => c11::codegen(ir)
+        BackendCode::c11 => c11::codegen(ir),
     }
 }

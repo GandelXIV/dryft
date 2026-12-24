@@ -15,9 +15,9 @@
 * along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-use std::collections::HashSet;
 use regex::Regex;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::str::Chars;
 use std::sync::OnceLock;
 
@@ -151,7 +151,7 @@ impl<'a> Lexer<'a> {
             chars: text.chars(),
             strsep: false,
             comsep: false,
-            endsep: false
+            endsep: false,
         }
     }
 }
@@ -164,7 +164,7 @@ impl Iterator for Lexer<'_> {
         let mut isstring = false;
         let mut iscomment = false;
 
-        // last word was separated with a new string definition, 
+        // last word was separated with a new string definition,
         // and since we can simply void the iteration, we use this hack
         if self.strsep {
             word.push('\"');
@@ -233,7 +233,7 @@ impl Iterator for Lexer<'_> {
                         self.endsep = true;
                         return Some(word);
                     }
-                    return Some("end".into())
+                    return Some("end".into());
                 }
 
                 Some(' ') | Some('\t') | Some('\r') | Some('\n') => {
@@ -280,17 +280,14 @@ pub fn validate_identifier(s: String) -> Option<String> {
     }
 }
 
-#[derive(Debug)]
-#[derive(PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Config {
     pub maxdatadepth: usize, // max number of items on the data stack, (pre)determined at compile time, removes need for bound checking
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self {
-            maxdatadepth: 1000,
-        }
+        Self { maxdatadepth: 1000 }
     }
 }
 
@@ -316,7 +313,7 @@ pub fn front_pass(code: &str) -> IR {
                     deepstack: vec![],
                 });
                 continue;
-            },
+            }
             "linkin" => {
                 terminate_rd!(ir, rd);
                 // TODO: we only handle function symbols for now
@@ -400,7 +397,6 @@ pub fn front_pass(code: &str) -> IR {
                     f.body.push(Action::LoopStart);
                 }
 
-
                 "exit" => {
                     f.body.push(Action::Exit);
                 }
@@ -441,8 +437,6 @@ pub fn front_pass(code: &str) -> IR {
                 // block that holds kv pairs overwriting the deafult config
                 "config" => todo!(),
 
-
-
                 // TODO: deprecate when type annotations in linkins are stable
                 "dropint" => {
                     f.apply_types(&[DataType::Int], &[], &cfg);
@@ -467,8 +461,8 @@ pub fn front_pass(code: &str) -> IR {
             },
             RootDef::Include => {
                 todo!()
-            },
-            RootDef::Void => {},
+            }
+            RootDef::Void => {}
             RootDef::Linkin(_) => panic!("should be unreachable (i think)"),
         }
     }
@@ -507,16 +501,24 @@ mod tests {
             .deepstack
             .clone()
     }
-    
+
     #[test]
     fn lexing_end() {
         let lex = Lexer::new("x,y x, ,y ,");
-        assert_eq!(vec!["x", "end", "y", "x", "end", "end", "y", "end"], lex.collect::<Vec<String>>())
+        assert_eq!(
+            vec!["x", "end", "y", "x", "end", "end", "y", "end"],
+            lex.collect::<Vec<String>>()
+        )
     }
 
     #[test]
     fn linkin() {
-        assert_eq!(front_pass("fun foo linkin park fun bar").external_functions.len(), 1); // lol
+        assert_eq!(
+            front_pass("fun foo linkin park fun bar")
+                .external_functions
+                .len(),
+            1
+        ); // lol
     }
 
     #[test]

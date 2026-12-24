@@ -18,13 +18,12 @@
 mod backends;
 mod frontend;
 
-use std::process::Command;
+use serde::Deserialize;
+use std::env;
+use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
-use serde::Deserialize;
-use std::fs;
-use std::env;
-
+use std::process::Command;
 
 #[derive(Debug, Deserialize)]
 struct Target {
