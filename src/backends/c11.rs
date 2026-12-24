@@ -57,6 +57,10 @@ pub fn codegen(ir: &IR) -> String {
 				Action::LessEqualThan => "num_less_than_or_equal();".to_string(),
 				Action::Not => "logical_not();".to_string(),
 				Action::Both => "logical_and();".to_string(),
+				Action::Swap => "swap();".to_string(),
+				Action::LoopStart => "while (1) { ".to_string(),
+				Action::LoopEnd => " }".to_string(),
+				Action::Exit => "break;".to_string(),
 			};
 			body.push_str(&code);
 		}

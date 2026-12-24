@@ -18,3 +18,5 @@ fun main
 identity"this is a string"identity# strings and comments can act as separators intead of whitespace #identity
 
 5 4 add "5 + 4 = " showcase
+
+loop: 1 printi exit,

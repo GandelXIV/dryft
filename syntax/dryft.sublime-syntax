@@ -15,6 +15,7 @@ contexts:
     - include: declaration
     - include: control
     - include: control_end
+    - include: exit
     - include: numbers
     - include: params
 
@@ -78,3 +79,6 @@ contexts:
       scope: keyword.control.end.mylang
     - match: ','
       scope: keyword.control.end.mylang
+  exit:
+    - match: '\bexit\b'
+      scope: keyword.control.flow.break.dryft

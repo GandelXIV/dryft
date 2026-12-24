@@ -130,12 +130,19 @@ pub enum Action {
     // logical
     Not,
     Both, // and
+    // Generic
+    Swap,
+    // blocks
+    LoopStart,
+    Exit,
+    LoopEnd,
 }
 
 struct Lexer<'a> {
     chars: Chars<'a>,
     strsep: bool, // string separation
     comsep: bool, // comment separation
+    endsep: bool, // , block ending separtion
 }
 
 impl<'a> Lexer<'a> {
@@ -144,6 +151,7 @@ impl<'a> Lexer<'a> {
             chars: text.chars(),
             strsep: false,
             comsep: false,
+            endsep: false
         }
     }
 }
@@ -165,9 +173,15 @@ impl Iterator for Lexer<'_> {
         }
 
         // same as above
+
         if self.comsep {
             iscomment = true;
             self.comsep = false;
+        }
+
+        if self.endsep {
+            self.endsep = false;
+            return Some("end".into());
         }
 
         loop {
@@ -182,11 +196,13 @@ impl Iterator for Lexer<'_> {
 
                     return Some(word);
                 }
+
                 Some(letter) if iscomment => {
                     if letter == '#' {
                         iscomment = false;
                     }
                 }
+
                 Some('#') => {
                     if !word.is_empty() {
                         self.comsep = true;
@@ -194,6 +210,7 @@ impl Iterator for Lexer<'_> {
                     }
                     iscomment = true;
                 }
+
                 Some(letter) if isstring => {
                     word.push(letter);
 
@@ -201,6 +218,7 @@ impl Iterator for Lexer<'_> {
                         return Some(word);
                     }
                 }
+
                 Some('\"') => {
                     if !word.is_empty() {
                         self.strsep = true;
@@ -209,12 +227,22 @@ impl Iterator for Lexer<'_> {
                     isstring = true;
                     word.push('\"');
                 }
+
+                Some(',') => {
+                    if !word.is_empty() {
+                        self.endsep = true;
+                        return Some(word);
+                    }
+                    return Some("end".into())
+                }
+
                 Some(' ') | Some('\t') | Some('\r') | Some('\n') => {
                     if word.is_empty() {
                         continue;
                     }
                     return Some(word);
                 }
+
                 Some(other) => word.push(other),
             }
         }
@@ -266,11 +294,16 @@ impl Default for Config {
     }
 }
 
+enum BlockType {
+    Loop,
+}
+
 pub fn front_pass(code: &str) -> IR {
     let mut ir = IR::default();
     let mut lex = Lexer::new(code);
     let mut rd = RootDef::Void;
     let cfg = &mut ir.config; // could be removed in favor of ir.config, but im lazy
+    let mut blockstack: Vec<BlockType> = vec![];
     while let Some(word) = lex.next() {
         match word.as_ref() {
             "fun" => {
@@ -361,6 +394,38 @@ pub fn front_pass(code: &str) -> IR {
                     f.apply_types(&[DataType::Bool, DataType::Bool], &[DataType::Bool], &cfg);
                     f.body.push(Action::Both)
                 }
+
+                "loop:" => {
+                    blockstack.push(BlockType::Loop);
+                    f.body.push(Action::LoopStart);
+                }
+
+
+                "exit" => {
+                    f.body.push(Action::Exit);
+                }
+
+                "end" => {
+                    let top = blockstack.pop().expect("end without beginning");
+                    match top {
+                        BlockType::Loop => f.body.push(Action::LoopEnd),
+                    }
+                }
+
+                "swap" | "<>" | "><" => {
+                    todo!();
+                    // this code will not work fully until we handle generic type parameters OR type annotations
+                    /*
+                    let [.., a, b] = f.typestack.as_slice() else {
+                        println!("{:?}", f.typestack);
+                        panic!("Need at least 2 values to swap");
+                    };
+                    // inputs are top-first, outputs are top-last, so both are [b, a]
+                    let types = [b.clone(), a.clone()];
+                    f.apply_types(&types, &types, &cfg);
+                    f.body.push(Action::Swap) */
+                }
+
                 ">>" => {
                     todo!()
                 }
@@ -443,6 +508,11 @@ mod tests {
             .clone()
     }
     
+    #[test]
+    fn lexing_end() {
+        let lex = Lexer::new("x,y x, ,y ,");
+        assert_eq!(vec!["x", "end", "y", "x", "end", "end", "y", "end"], lex.collect::<Vec<String>>())
+    }
 
     #[test]
     fn linkin() {
@@ -493,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn lexing() {
+    fn lexing_base() {
         let lx = Lexer::new("abc \"one word\" xyz");
         assert_eq!(
             &lx.collect::<Vec<String>>(),
