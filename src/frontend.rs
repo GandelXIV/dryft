@@ -107,6 +107,19 @@ impl Function {
             panic!("data stack overflow")
         }
     }
+
+    fn snapshot(&self) -> TypeStateSnapshot {
+        TypeStateSnapshot {
+            typestack: self.typestack.clone(),
+            deepstack: self.deepstack.clone(),
+        }
+    }
+}
+
+#[derive(PartialEq)]
+struct TypeStateSnapshot {
+    typestack: Vec<DataType>,
+    deepstack: Vec<DataType>,
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -303,7 +316,7 @@ pub fn front_pass(code: &str) -> IR {
     let mut lex = Lexer::new(code);
     let mut rd = RootDef::Void;
     let cfg = &mut ir.config; // could be removed in favor of ir.config, but im lazy
-    let mut blockstack: Vec<BlockType> = vec![];
+    let mut blockstack: Vec<(BlockType, TypeStateSnapshot)> = vec![];
     while let Some(word) = lex.next() {
         match word.as_ref() {
             "fun" => {
@@ -324,6 +337,7 @@ pub fn front_pass(code: &str) -> IR {
                 rd = RootDef::Linkin(lex.next().expect("No external function symbol provided"));
                 continue;
             }
+
             _ => {}
         }
 
@@ -351,67 +365,67 @@ pub fn front_pass(code: &str) -> IR {
                 }
 
                 "false" => {
-                    f.apply_types(&[], &[DataType::Bool], &cfg);
+                    f.apply_types(&[], &[DataType::Bool], cfg);
                     f.body.push(Action::ConstBool(false))
                 }
                 
                 "add" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], cfg);
                     f.body.push(Action::Add)
                 }
                 
                 "sub" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], cfg);
                     f.body.push(Action::Sub);
                 }
                 
                 "mul" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], cfg);
                     f.body.push(Action::Mul)
                 }
                 
                 "div" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], &cfg);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Int], cfg);
                     f.body.push(Action::Div)
                 }
 
                 "is" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], cfg);
                     f.body.push(Action::Equal)
                 }
 
                 ">" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], cfg);
                     f.body.push(Action::MoreThan)
                 }
 
                 ">=" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], cfg);
                     f.body.push(Action::MoreEqualThan)
                 }
 
                 "<" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], cfg);
                     f.body.push(Action::LessThan)
                 }
 
                 "<=" => {
-                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], &cfg);
+                    f.apply_types(&[DataType::Int, DataType::Int], &[DataType::Bool], cfg);
                     f.body.push(Action::LessEqualThan)
                 }
 
                 "not" => {
-                    f.apply_types(&[DataType::Bool], &[DataType::Bool], &cfg);
+                    f.apply_types(&[DataType::Bool], &[DataType::Bool], cfg);
                     f.body.push(Action::Not)
                 }
 
                 "both" => {
-                    f.apply_types(&[DataType::Bool, DataType::Bool], &[DataType::Bool], &cfg);
+                    f.apply_types(&[DataType::Bool, DataType::Bool], &[DataType::Bool], cfg);
                     f.body.push(Action::Both)
                 }
 
                 "loop:" => {
-                    blockstack.push(BlockType::Loop);
+                    blockstack.push((BlockType::Loop, f.snapshot()));
                     f.body.push(Action::LoopStart);
                 }
 
@@ -422,7 +436,12 @@ pub fn front_pass(code: &str) -> IR {
                 "end" => {
                     let top = blockstack.pop().expect("end without beginning");
                     match top {
-                        BlockType::Loop => f.body.push(Action::LoopEnd),
+                        (BlockType::Loop, state) => {
+                            f.body.push(Action::LoopEnd);
+                            if f.snapshot() != state {
+                                panic!("Loops must not change the type state");
+                            }
+                        }
                     }
                 }
 
@@ -457,17 +476,17 @@ pub fn front_pass(code: &str) -> IR {
 
                 // TODO: deprecate when type annotations in linkins are stable
                 "dropint" => {
-                    f.apply_types(&[DataType::Int], &[], &cfg);
+                    f.apply_types(&[DataType::Int], &[], cfg);
                 }
 
                 "dropstr" => {
-                    f.apply_types(&[DataType::Str], &[], &cfg);
+                    f.apply_types(&[DataType::Str], &[], cfg);
                 }
 
                 // if let guards are experimentals >:(
                 fname if ir.functions.contains_key(fname) => {
                     let called = ir.functions.get(fname).unwrap();
-                    f.apply_types(&called.deepstack, &called.typestack, &cfg);
+                    f.apply_types(&called.deepstack, &called.typestack, cfg);
                     f.body.push(Action::Call(fname.to_string()));
                 }
 
