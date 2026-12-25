@@ -77,6 +77,10 @@ pub fn codegen(ir: &IR) -> String {
                 Action::Both => "logical_and();".to_string(),
                 
                 Action::Swap => "swap();".to_string(),
+
+                Action::Copy => "copy();".to_string(),
+
+                Action::Drop => "drop();".to_string(),
                 
                 Action::LoopStart => "while (1) { ".to_string(),
                 

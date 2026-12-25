@@ -58,7 +58,7 @@ impl RootDef {
 #[derive(Debug, PartialEq, Clone)]
 enum DataType {
     Int,
-    Str,
+    Str, // static' str ref/pointer
     Bool,
 }
 
@@ -68,6 +68,12 @@ impl DataType {
             Self::Int => "int".to_string(),
             Self::Str => "str".to_string(),
             Self::Bool => "bool".to_string(),
+        }
+    }
+
+    fn isfree(&self) -> bool {
+        match self {
+            Self::Int | Self::Str | Self::Bool => true,
         }
     }
 }
@@ -145,6 +151,8 @@ pub enum Action {
     Both, // and
     // Generic
     Swap,
+    Copy,
+    Drop,
     // blocks
     LoopStart,
     Exit,
@@ -463,24 +471,30 @@ pub fn front_pass(code: &str) -> IR {
                 }
 
                 "swap" | "<>" | "><" => {
-                    todo!();
-                    // this code will not work fully until we handle generic type parameters OR type annotations
-                    /*
                     let [.., a, b] = f.typestack.as_slice() else {
                         println!("{:?}", f.typestack);
-                        panic!("Need at least 2 values to swap");
+                        panic!("Need at least 2 known values to swap");
                     };
                     // inputs are top-first, outputs are top-last, so both are [b, a]
                     let types = [b.clone(), a.clone()];
                     f.apply_types(&types, &types, &cfg);
-                    f.body.push(Action::Swap) */
+                    f.body.push(Action::Swap)
                 }
 
-                ">>" => {
-                    todo!()
+                "copy" | ">>" => {
+                    let top = f.typestack.last().expect("No known value for copy");
+                    if top.isfree() {
+                        f.body.push(Action::Copy);
+                        f.apply_types(&[], &[top.clone()], cfg);
+                    }
                 }
-                "<<" => {
-                    todo!()
+
+                "drop" | "<<" => {
+                    let top = f.typestack.last().expect("No known value for copy");
+                    if top.isfree() {
+                        f.body.push(Action::Drop);
+                        f.apply_types(&[top.clone()], &[], cfg);
+                    }
                 }
 
                 // reserved keywords

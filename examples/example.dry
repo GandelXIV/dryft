@@ -27,3 +27,7 @@ loop: 1 printi exit, nl
 1 1 is then: "1=1" println,
 1 2 is then: "1=2" println,
 1 2 is not then: "1!=2" println,
+
+5 3 swap printi printi nl
+4 drop
+1 copy printi printi nl
