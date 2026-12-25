@@ -7,6 +7,8 @@ fun identity
 
 fun one 1 # constants can be defined as constant functions #
 
+fun println prints nl
+
 fun showcase
 # todo: add swap #
 prints
@@ -16,7 +18,12 @@ nl
 fun main
 
 identity"this is a string"identity# strings and comments can act as separators intead of whitespace #identity
+println
 
 5 4 add "5 + 4 = " showcase
 
-loop: 1 printi exit,
+loop: 1 printi exit, nl
+
+1 1 is then: "1=1" println,
+1 2 is then: "1=2" println,
+1 2 is not then: "1!=2" println,

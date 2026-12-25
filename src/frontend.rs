@@ -149,6 +149,9 @@ pub enum Action {
     LoopStart,
     Exit,
     LoopEnd,
+
+    ThenStart,
+    ThenEnd,
 }
 
 struct Lexer<'a> {
@@ -309,6 +312,7 @@ impl Default for Config {
 
 enum BlockType {
     Loop,
+    Then,
 }
 
 pub fn front_pass(code: &str) -> IR {
@@ -433,14 +437,27 @@ pub fn front_pass(code: &str) -> IR {
                     f.body.push(Action::Exit);
                 }
 
+                "then:" => {
+                    f.apply_types(&[DataType::Bool], &[], cfg);
+                    f.body.push(Action::ThenStart);
+                    blockstack.push((BlockType::Then, f.snapshot()));
+                }
+
                 "end" => {
                     let top = blockstack.pop().expect("end without beginning");
                     match top {
                         (BlockType::Loop, state) => {
-                            f.body.push(Action::LoopEnd);
                             if f.snapshot() != state {
                                 panic!("Loops must not change the type state");
                             }
+                            f.body.push(Action::LoopEnd);
+                        }
+
+                        (BlockType::Then, state) => {
+                            if f.snapshot() != state {
+                                panic!("Then statements must not change the type state");
+                            }
+                            f.body.push(Action::ThenEnd);
                         }
                     }
                 }
