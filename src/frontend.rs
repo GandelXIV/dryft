@@ -157,7 +157,6 @@ pub enum Action {
     LoopStart,
     Exit,
     LoopEnd,
-
     ThenStart,
     ThenEnd,
 }

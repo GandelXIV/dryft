@@ -31,3 +31,9 @@ loop: 1 printi exit, nl
 5 3 swap printi printi nl
 4 drop
 1 copy printi printi nl
+
+1 loop: >> 10 is then: exit,
+	>> printi 
+	" " prints 
+	1 add 
+end
